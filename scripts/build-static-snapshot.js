@@ -90,7 +90,8 @@ async function main() {
     if (settings.llm_enabled === 'true' && settings.llm_api_key) {
       const cockpitCheck = getCockpitData();
       const lastB = cockpitCheck.latestBriefing?.created_at || 0;
-      if (Date.now() - lastB > 3 * 3_600_000) {
+      const missingClickableRefs = !cockpitCheck.latestBriefing?.content?.includes('[#id:');
+      if (Date.now() - lastB > 3 * 3_600_000 || missingClickableRefs) {
         try {
           console.log('[Snapshot] Generating LLM executive briefing...');
           await generateDailyAiBriefing();
@@ -108,15 +109,21 @@ async function main() {
   const briefing48 = await buildStructuredBriefing({ windowHours: 48, ensureTranslation: true });
 
   // Pre-build full Chinese readers + 10-second Signal Cards + Deep Interpretations
-  // for every article featured in today's briefing (0ms instant open on mobile!)
+  // for every article featured in today's briefing AND referenced in LLM executive briefing (0ms instant open on mobile!)
   const briefingArticleIds = new Map();
+  const llmContent = briefing24.llmBriefing?.content || '';
+  const refIdMatches = [...llmContent.matchAll(/\[#id:([^\]]+)\]/g)].map((m) => m[1]);
+  for (const refId of refIdMatches) {
+    const found = (briefing24.referencePool || []).find((a) => a.id === refId);
+    if (found && !briefingArticleIds.has(found.id)) briefingArticleIds.set(found.id, found);
+  }
   for (const sec of briefing24.sections || []) {
     for (const item of sec.items || []) {
       if (!briefingArticleIds.has(item.id)) briefingArticleIds.set(item.id, item);
     }
   }
 
-  const preCacheTargets = Array.from(briefingArticleIds.values()).slice(0, 22);
+  const preCacheTargets = Array.from(briefingArticleIds.values()).slice(0, 26);
   console.log(`[Snapshot] Pre-caching full Chinese reader + Signal Card for ${preCacheTargets.length} briefing articles...`);
   let cachedCount = 0;
   for (const item of preCacheTargets) {

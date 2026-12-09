@@ -387,6 +387,7 @@ export async function buildStructuredBriefing({ windowHours = 24, ensureTranslat
     topEntities,
     overview,
     sections,
+    referencePool: ranked.slice(0, 35).map((item) => toBriefingEntry(item, item.entities?.[0] || item.sourceName)),
     openSourceHighlights: ghList,
     modelSnapshot,
     llmBriefing,

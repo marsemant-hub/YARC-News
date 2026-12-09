@@ -18,6 +18,7 @@ import {
   getGoogleTranslateUrl,
 } from '../utils.js';
 import MarkdownBlock from './MarkdownBlock.jsx';
+import InteractiveBriefingBlock from './InteractiveBriefingBlock.jsx';
 
 const SECTION_THEMES = {
   core: {
@@ -247,19 +248,31 @@ export default function BriefingView({
           </div>
         )}
 
-        {/* Optional LLM Executive Synthesis Block */}
+        {/* Optional LLM Executive Synthesis Block (every story directly clickable!) */}
         {briefing.llmBriefing?.content && (
-          <div className="mt-4 rounded-2xl border border-sky-200/70 bg-white p-5 shadow-2xs dark:border-sky-500/20 dark:bg-[#111722]">
-            <div className="mb-2.5 flex items-center justify-between text-xs">
-              <span className="inline-flex items-center gap-1.5 font-semibold text-sky-700 dark:text-sky-400">
+          <div className="mt-4 rounded-2xl border border-sky-200/70 bg-white p-4.5 shadow-2xs sm:p-5 dark:border-sky-500/20 dark:bg-[#111722]">
+            <div className="mb-3 flex items-center justify-between gap-2 text-xs">
+              <span className="inline-flex shrink-0 items-center gap-1.5 font-semibold whitespace-nowrap text-sky-700 dark:text-sky-400">
                 <Sparkles className="h-3.5 w-3.5" />
                 AI 主编深度综述
               </span>
-              <span className="text-[11px] text-slate-400">
-                {formatRelativeTime(briefing.llmBriefing.created_at)} · {briefing.llmBriefing.model}
+              <span className="truncate text-[11px] text-slate-400">
+                {formatRelativeTime(briefing.llmBriefing.created_at)} · 点击任意条目看全文解读
               </span>
             </div>
-            <MarkdownBlock content={briefing.llmBriefing.content} className="text-[14px]" />
+            <InteractiveBriefingBlock
+              content={briefing.llmBriefing.content}
+              articles={[
+                ...(briefing.referencePool || []),
+                ...(briefing.sections || []).flatMap((s) => s.items || []),
+              ]}
+              repos={briefing.openSourceHighlights || []}
+              onOpenArticle={(item) => {
+                onOpenArticle?.(item);
+                onOpenReader?.(item);
+              }}
+              onOpenRepo={(repo) => onOpenRepo?.(repo)}
+            />
           </div>
         )}
       </header>

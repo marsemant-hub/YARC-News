@@ -297,10 +297,13 @@ export async function generateDailyAiBriefing() {
 - **开源与论文亮点（2-3 条）**：最值得关注的开源项目或前沿论文
 - **一句话风向判断**：今天全球 AI 圈最核心的一个信号
 
+严格格式要求：
+每条新闻的小标题请用加粗单独成行，并在标题末尾附上对应素材编号（例如：**Anthropic 发布新模型** [#3]），下方紧跟 2-3 句简明解读；“一句话风向判断”不需要加编号。
+
 资讯素材：
 ${listText}`;
 
-  const content = await callLlmChat(
+  let content = await callLlmChat(
     [
       { role: 'system', content: '你是顶级科技媒体的 AI 主编，擅长用自然短句把繁杂的全球 AI 资讯提炼成高信号晨报。' },
       { role: 'user', content: prompt },
@@ -308,6 +311,13 @@ ${listText}`;
     settings,
     { maxTokens: 1800 }
   );
+
+  // Replace [#N] material indices with stable article IDs [#id:xxx] so every story in the briefing is directly clickable!
+  content = content.replace(/\[#(\d{1,2})\]/g, (full, numStr) => {
+    const idx = Number(numStr) - 1;
+    const item = targetItems[idx];
+    return item ? `[#id:${item.id}]` : '';
+  });
 
   const dateKey = new Date().toISOString().slice(0, 10);
   return saveBriefing({

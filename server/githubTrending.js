@@ -1,6 +1,8 @@
 import { smartFetch } from './httpClient.js';
 import { getDb, getSettings } from './db.js';
 import { translateText } from './translator.js';
+import { polishExistingChinese } from './aiGlossary.js';
+import { callLlmChat, hasUsableLlmConfig } from './llmClient.js';
 
 export async function syncGithubTrendingAi() {
   const settings = getSettings();
@@ -136,4 +138,198 @@ export function getGithubTrendingList(limit = 10) {
       isNewRising: Date.now() - (r.created_at || 0) < 35 * 86_400_000,
     };
   });
+}
+
+function parseReadmeSections(md = '') {
+  // Strip HTML comments, badges, images, and giant code fences
+  let cleaned = String(md)
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/```[\s\S]*?```/g, '\n[代码示例已省略，可查看原仓库]\n')
+    .replace(/<img[^>]*>/gi, '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\[!\[[^\]]*\]\([^)]+\)\]\([^)]+\)/g, '')
+    .replace(/!\[[^\]]*\]\([^)]+\)/g, '');
+
+  const lines = cleaned.split(/\r?\n/);
+  const blocks = [];
+  let buf = [];
+
+  const flush = () => {
+    if (!buf.length) return;
+    const text = buf
+      .join(' ')
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+      .replace(/[*_`~]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    buf = [];
+    if (text.length >= 20 && !/^https?:\/\/\S+$/.test(text)) {
+      blocks.push({ type: 'paragraph', text: text.slice(0, 500) });
+    }
+  };
+
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) {
+      flush();
+      continue;
+    }
+    if (/^#{1,3}\s+/.test(line)) {
+      flush();
+      const h = line
+        .replace(/^#{1,3}\s+/, '')
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+        .replace(/[*_`#]/g, '')
+        .trim();
+      if (h.length >= 2 && h.length <= 120) {
+        blocks.push({ type: 'heading', text: h });
+      }
+      continue;
+    }
+    if (/^[-*+]\s+/.test(line)) {
+      flush();
+      const item = line
+        .replace(/^[-*+]\s+/, '')
+        .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+        .replace(/[*_`]/g, '')
+        .trim();
+      if (item.length >= 12) {
+        blocks.push({ type: 'list', text: item.slice(0, 320) });
+      }
+      continue;
+    }
+    buf.push(line);
+    if (blocks.length >= 26) break;
+  }
+  flush();
+  return blocks.slice(0, 24);
+}
+
+const repoReaderMemCache = new Map();
+
+export async function getGithubRepoReader(fullName) {
+  const cleanName = String(fullName || '').trim();
+  if (!cleanName || !cleanName.includes('/')) {
+    throw new Error('无效的 GitHub 仓库名');
+  }
+
+  if (repoReaderMemCache.has(cleanName)) {
+    return repoReaderMemCache.get(cleanName);
+  }
+
+  const settings = getSettings();
+  const db = getDb();
+  const dbRepo = db
+    .prepare('SELECT * FROM github_trending WHERE full_name = ?')
+    .get(cleanName);
+
+  const repoMeta = dbRepo
+    ? {
+        id: dbRepo.id,
+        fullName: dbRepo.full_name,
+        url: dbRepo.url,
+        description: dbRepo.description || '',
+        descriptionZh: polishExistingChinese(dbRepo.description_zh || dbRepo.description || ''),
+        stars: dbRepo.stars || 0,
+        forks: dbRepo.forks || 0,
+        language: dbRepo.language || '',
+      }
+    : {
+        id: cleanName,
+        fullName: cleanName,
+        url: `https://github.com/${cleanName}`,
+        description: '',
+        descriptionZh: '',
+        stars: 0,
+        forks: 0,
+        language: '',
+      };
+
+  // Fetch README markdown from GitHub raw (try main / master / HEAD)
+  let rawMd = '';
+  for (const branch of ['HEAD', 'main', 'master']) {
+    try {
+      const res = await smartFetch(
+        `https://raw.githubusercontent.com/${cleanName}/${branch}/README.md`,
+        { timeoutMs: 10_000, accept: 'text/plain' },
+        settings
+      );
+      if (res.ok) {
+        rawMd = await res.text();
+        break;
+      }
+    } catch {
+      // try next branch
+    }
+  }
+
+  const blocks = rawMd ? parseReadmeSections(rawMd) : [];
+  const translatedBlocks = [];
+
+  for (const b of blocks.slice(0, 18)) {
+    try {
+      const zh = await translateText(b.text, settings, { preferFree: true });
+      translatedBlocks.push({
+        type: b.type,
+        text: b.text,
+        textZh: zh ? polishExistingChinese(zh) : b.text,
+      });
+    } catch {
+      translatedBlocks.push({ ...b, textZh: b.text });
+    }
+  }
+
+  // Generate crisp 3-part natural Chinese interpretation (Claude if enabled, builtin fallback otherwise)
+  let interpretation = null;
+  if (hasUsableLlmConfig(settings)) {
+    try {
+      const excerpt = translatedBlocks
+        .slice(0, 10)
+        .map((b) => b.textZh)
+        .join('\n')
+        .slice(0, 1600);
+      const llmText = await callLlmChat(
+        [
+          {
+            role: 'system',
+            content: '你是懂 AI 开源生态的中文技术顾问，用自然短句大白话介绍开源项目，绝不说翻译腔和套话。',
+          },
+          {
+            role: 'user',
+            content: `请用 150-220 字大白话介绍这个 GitHub 飙升 AI 项目，严格分 3 段：\n**它是干嘛的**：一句话说清解决什么问题。\n**为什么突然火了**：核心亮点和实用价值在哪。\n**适合谁用**：普通用户 / 开发者要不要试。\n\n项目：${repoMeta.fullName}（★${repoMeta.stars} · ${repoMeta.language}）\n简介：${repoMeta.descriptionZh || repoMeta.description}\nREADME 节选：\n${excerpt}`,
+          },
+        ],
+        settings,
+        { temperature: 0.3, maxTokens: 700 }
+      );
+      if (llmText) {
+        interpretation = { mode: 'llm', text: llmText, model: settings.llm_model };
+      }
+    } catch {
+      // fall back below
+    }
+  }
+
+  if (!interpretation) {
+    interpretation = {
+      mode: 'builtin',
+      essence: `${repoMeta.fullName} 是近期在 GitHub 飙升的开源项目（已获 ${repoMeta.stars} Star），核心定位：${repoMeta.descriptionZh || repoMeta.description || 'AI 开源工具'}。`,
+      behind:
+        '这类短时间内星标暴涨的仓库，通常切中了当前开发者或 AI 用户的真实痛点，往往比大厂官方工具更轻快、上手更快。',
+      action:
+        repoMeta.language
+          ? `基于 ${repoMeta.language} 构建，适合开发者或爱折腾 AI 工具的人了解思路或本地试用。`
+          : '适合关注 AI 新工具的读者了解方向，有兴趣可以点右上角查看原仓库代码。',
+    };
+  }
+
+  const result = {
+    repo: repoMeta,
+    blocks: translatedBlocks,
+    interpretation,
+    fetchedAt: Date.now(),
+  };
+
+  repoReaderMemCache.set(cleanName, result);
+  return result;
 }

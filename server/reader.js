@@ -662,3 +662,192 @@ export async function getTranslatedArticleReader(article, { forceRefresh = false
 
   return { ...payload, cached: false, restricted: false };
 }
+
+const externalBrowserCache = new Map();
+const EXTERNAL_CACHE_TTL_MS = 15 * 60_000;
+
+function isPrivateOrLocalHost(hostname = '') {
+  const h = String(hostname).toLowerCase();
+  return (
+    h === 'localhost' ||
+    h === '127.0.0.1' ||
+    h === '::1' ||
+    h === '0.0.0.0' ||
+    h.startsWith('10.') ||
+    h.startsWith('192.168.') ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(h) ||
+    h.endsWith('.local')
+  );
+}
+
+function extractTitleFromHtml(html = '') {
+  const og = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i);
+  if (og?.[1]) return decodeEntities(og[1]).trim();
+  const t = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  if (t?.[1]) return decodeEntities(t[1].replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
+  return '';
+}
+
+export async function readExternalUrl(rawUrl, { translate = true, forceRefresh = false } = {}) {
+  let targetUrl = String(rawUrl || '').trim();
+  let parsed;
+  try {
+    parsed = new URL(targetUrl);
+  } catch {
+    throw new Error('无效的网页链接');
+  }
+  if (!['http:', 'https:'].includes(parsed.protocol)) {
+    throw new Error('仅支持 http / https 网页链接');
+  }
+  if (isPrivateOrLocalHost(parsed.hostname)) {
+    throw new Error('不支持内置浏览器解析本地地址');
+  }
+
+  // If this is a Google Translate wrapper link, unwrap the actual article URL for smart reading
+  if (parsed.hostname.endsWith('translate.google.com') && parsed.searchParams.get('u')) {
+    try {
+      const inner = new URL(parsed.searchParams.get('u'));
+      if (['http:', 'https:'].includes(inner.protocol) && !isPrivateOrLocalHost(inner.hostname)) {
+        targetUrl = inner.toString();
+        parsed = inner;
+      }
+    } catch {
+      // keep original
+    }
+  }
+
+  const cacheKey = `${targetUrl}::${translate ? 'zh' : 'orig'}`;
+  if (!forceRefresh && externalBrowserCache.has(cacheKey)) {
+    const hit = externalBrowserCache.get(cacheKey);
+    if (Date.now() - hit.fetchedAt < EXTERNAL_CACHE_TTL_MS) {
+      return { ...hit, cached: true };
+    }
+    externalBrowserCache.delete(cacheKey);
+  }
+
+  const settings = getSettings();
+  const preCheck = classifyUrlAccess(targetUrl, settings.blocked_domains || '');
+  if (preCheck.status === 'restricted') {
+    return {
+      url: targetUrl,
+      host: parsed.hostname.replace(/^www\./, ''),
+      title: parsed.hostname,
+      titleZh: parsed.hostname,
+      blocks: [],
+      restricted: true,
+      restrictedReason: preCheck.reason,
+      sourceMethod: 'restricted',
+      fetchedAt: Date.now(),
+      cached: false,
+    };
+  }
+
+  let pageTitle = '';
+  let blocks = [];
+  let sourceMethod = 'direct';
+
+  try {
+    const res = await smartFetch(
+      targetUrl,
+      {
+        timeoutMs: 14_000,
+        accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      },
+      settings
+    );
+    const html = await res.text().catch(() => '');
+    const restriction = detectRestrictedResponse(res.status, html);
+    if (restriction.restricted) {
+      return {
+        url: targetUrl,
+        host: parsed.hostname.replace(/^www\./, ''),
+        title: extractTitleFromHtml(html) || parsed.hostname,
+        titleZh: extractTitleFromHtml(html) || parsed.hostname,
+        blocks: [],
+        restricted: true,
+        restrictedReason: restriction.reason,
+        sourceMethod: 'restricted',
+        fetchedAt: Date.now(),
+        cached: false,
+      };
+    }
+    if (res.ok && html) {
+      pageTitle = extractTitleFromHtml(html);
+      blocks = extractBlocksFromHtml(html);
+    }
+  } catch {
+    blocks = [];
+  }
+
+  const directChars = blocks.reduce((acc, b) => acc + b.text.length, 0);
+  if (blocks.length < 3 || directChars < 350) {
+    try {
+      const jinaBlocks = await fetchJinaReaderBlocks(targetUrl, settings);
+      const jinaText = jinaBlocks.map((b) => b.text).join(' ');
+      const jinaRestriction = detectRestrictedResponse(200, jinaText);
+      if (jinaRestriction.restricted) {
+        return {
+          url: targetUrl,
+          host: parsed.hostname.replace(/^www\./, ''),
+          title: pageTitle || parsed.hostname,
+          titleZh: pageTitle || parsed.hostname,
+          blocks: [],
+          restricted: true,
+          restrictedReason: jinaRestriction.reason,
+          sourceMethod: 'restricted',
+          fetchedAt: Date.now(),
+          cached: false,
+        };
+      }
+      const jinaChars = jinaBlocks.reduce((acc, b) => acc + b.text.length, 0);
+      if (jinaChars > directChars) {
+        blocks = jinaBlocks;
+        sourceMethod = 'jina';
+      }
+    } catch {
+      // keep direct blocks
+    }
+  }
+
+  const trimmedBlocks = blocks.slice(0, 65);
+  const effectiveTitle = pageTitle || trimmedBlocks.find((b) => b.type === 'heading')?.text || parsed.hostname;
+  const isZhPage = /[\u4e00-\u9fff]{6,}/.test(
+    `${effectiveTitle} ${trimmedBlocks.slice(0, 5).map((b) => b.text).join(' ')}`
+  );
+
+  let titleZh = effectiveTitle;
+  let finalBlocks = trimmedBlocks.map((b) => ({ ...b, textZh: b.text }));
+  if (translate && !isZhPage) {
+    try {
+      const t = await translateText(effectiveTitle, settings, { preferFree: true });
+      if (t) titleZh = polishExistingChinese(t);
+    } catch {
+      // keep original title
+    }
+    finalBlocks = (await translateBlocksInParallel(trimmedBlocks, settings)).map((b) => ({
+      ...b,
+      textZh: b.textZh ? polishExistingChinese(b.textZh) : '',
+    }));
+  }
+
+  const payload = {
+    url: targetUrl,
+    host: parsed.hostname.replace(/^www\./, ''),
+    lang: isZhPage ? 'zh' : 'en',
+    title: effectiveTitle,
+    titleZh,
+    blocks: finalBlocks,
+    restricted: false,
+    restrictedReason: '',
+    sourceMethod,
+    fetchedAt: Date.now(),
+    cached: false,
+  };
+
+  if (externalBrowserCache.size >= 40) {
+    const oldestKey = externalBrowserCache.keys().next().value;
+    if (oldestKey) externalBrowserCache.delete(oldestKey);
+  }
+  externalBrowserCache.set(cacheKey, payload);
+  return payload;
+}

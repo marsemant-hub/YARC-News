@@ -272,12 +272,13 @@ export default function SettingsModal({
                   后台自动更新频率
                 </label>
                 <select
-                  value={form.refresh_interval_minutes || '20'}
+                  value={form.refresh_interval_minutes || '10'}
                   onChange={(e) => setForm({ ...form, refresh_interval_minutes: e.target.value })}
                   className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none focus:border-sky-500 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                 >
-                  <option value="10">每 10 分钟自动抓取一次（高频追踪）</option>
-                  <option value="20">每 20 分钟自动抓取一次（推荐）</option>
+                  <option value="5">每 5 分钟自动抓取一次（实时高频追踪）</option>
+                  <option value="10">每 10 分钟自动抓取一次（推荐）</option>
+                  <option value="20">每 20 分钟自动抓取一次</option>
                   <option value="30">每 30 分钟自动抓取一次</option>
                   <option value="60">每 60 分钟自动抓取一次</option>
                 </select>

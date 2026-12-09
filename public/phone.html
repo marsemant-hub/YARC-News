@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>YARC News — 手机 APK 实时模拟器</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: radial-gradient(circle at top, #172033 0%, #090d16 65%);
+        color: #e2e8f0;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding: 18px 16px 28px;
+      }
+      .toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        margin-bottom: 18px;
+        padding: 8px 14px;
+        border-radius: 14px;
+        background: rgba(17, 24, 39, 0.85);
+        border: 1px solid rgba(148, 163, 184, 0.18);
+        backdrop-filter: blur(8px);
+        font-size: 12px;
+      }
+      .toolbar-title {
+        font-weight: 700;
+        color: #38bdf8;
+        margin-right: 6px;
+      }
+      .btn-group {
+        display: inline-flex;
+        background: rgba(15, 23, 42, 0.9);
+        border-radius: 9px;
+        padding: 2px;
+        gap: 2px;
+      }
+      button {
+        border: none;
+        background: transparent;
+        color: #94a3b8;
+        padding: 5px 10px;
+        border-radius: 7px;
+        cursor: pointer;
+        font-size: 12px;
+        font-weight: 500;
+        transition: all 0.15s;
+      }
+      button:hover { color: #f8fafc; }
+      button.active {
+        background: #0284c7;
+        color: #ffffff;
+      }
+      .action-btn {
+        background: rgba(56, 189, 248, 0.14);
+        color: #7dd3fc;
+        border: 1px solid rgba(56, 189, 248, 0.25);
+      }
+      .action-btn:hover {
+        background: rgba(56, 189, 248, 0.25);
+        color: #fff;
+      }
+      .phone-shell {
+        position: relative;
+        background: #05070b;
+        border-radius: 44px;
+        padding: 12px;
+        box-shadow:
+          0 25px 70px rgba(0, 0, 0, 0.7),
+          0 0 0 2px rgba(148, 163, 184, 0.22),
+          inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+        transition: width 0.2s ease, height 0.2s ease;
+      }
+      .status-bar {
+        height: 28px;
+        background: #0b0f17;
+        border-radius: 32px 32px 0 0;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 22px;
+        font-size: 11px;
+        font-weight: 600;
+        color: #cbd5e1;
+        position: relative;
+      }
+      .camera-dot {
+        position: absolute;
+        left: 50%;
+        transform: translateX(-50%);
+        width: 11px;
+        height: 11px;
+        border-radius: 999px;
+        background: #1e293b;
+        border: 2px solid #020617;
+      }
+      .screen-wrap {
+        width: 100%;
+        height: calc(100% - 44px);
+        background: #0b0f17;
+        overflow: hidden;
+      }
+      iframe {
+        width: 100%;
+        height: 100%;
+        border: none;
+        display: block;
+        background: #0b0f17;
+      }
+      .nav-bar {
+        height: 16px;
+        background: #0b0f17;
+        border-radius: 0 0 32px 32px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .gesture-pill {
+        width: 110px;
+        height: 4px;
+        border-radius: 999px;
+        background: rgba(148, 163, 184, 0.35);
+      }
+      .hint {
+        margin-top: 14px;
+        font-size: 12px;
+        color: #64748b;
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="toolbar">
+      <span class="toolbar-title">📱 APK 手机端模拟器</span>
+
+      <div class="btn-group" id="sizeGroup">
+        <button data-w="360" data-h="760">小屏 360px</button>
+        <button data-w="390" data-h="820" class="active">主流 390px</button>
+        <button data-w="412" data-h="860">大屏安卓 412px</button>
+      </div>
+
+      <div class="btn-group" id="sourceGroup">
+        <button data-src="local" class="active">本地实时调试</button>
+        <button data-src="cloud">云端上线版 (Claude)</button>
+      </div>
+
+      <button class="action-btn" id="reloadBtn">🔄 刷新手机画面</button>
+    </div>
+
+    <div class="phone-shell" id="phoneShell" style="width: 414px; height: 844px;">
+      <div class="status-bar">
+        <span id="clock">10:55</span>
+        <span class="camera-dot"></span>
+        <span>5G · 98%</span>
+      </div>
+      <div class="screen-wrap">
+        <iframe id="phoneFrame" src="/?apk=1" allow="clipboard-write"></iframe>
+      </div>
+      <div class="nav-bar">
+        <div class="gesture-pill"></div>
+      </div>
+    </div>
+
+    <div class="hint">
+      提示：你在「本地实时调试」里看到什么不适直接告诉我，改完点 🔄 立刻生效；确认满意后一键同步到云端，手机 APK 自动更新无需重装。
+    </div>
+
+    <script>
+      const CLOUD_URL = 'https://marsemant-hub.github.io/YARC-News/?apk=1';
+      const LOCAL_URL = '/?apk=1';
+      const shell = document.getElementById('phoneShell');
+      const frame = document.getElementById('phoneFrame');
+      let currentSource = 'local';
+
+      function updateClock() {
+        const d = new Date();
+        const pad = (n) => String(n).padStart(2, '0');
+        document.getElementById('clock').textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      }
+      updateClock();
+      setInterval(updateClock, 30000);
+
+      document.getElementById('sizeGroup').addEventListener('click', (e) => {
+        const btn = e.target.closest('button');
+        if (!btn) return;
+        document.querySelectorAll('#sizeGroup button').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        const w = Number(btn.dataset.w) + 24;
+        const h = Number(btn.dataset.h) + 24;
+        shell.style.width = w + 'px';
+        shell.style.height = h + 'px';
+      });
+
+      document.getElementById('sourceGroup').addEventListener('click', (e) => {
+        const btn = e.target.closest('button');
+        if (!btn) return;
+        document.querySelectorAll('#sourceGroup button').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentSource = btn.dataset.src;
+        frame.src = currentSource === 'cloud' ? CLOUD_URL : LOCAL_URL;
+      });
+
+      document.getElementById('reloadBtn').addEventListener('click', () => {
+        const base = currentSource === 'cloud' ? CLOUD_URL : LOCAL_URL;
+        frame.src = base + '&_t=' + Date.now();
+      });
+    </script>
+  </body>
+</html>

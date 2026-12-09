@@ -10,6 +10,7 @@ import {
   Newspaper,
   Trophy,
   BookOpen,
+  Radio,
 } from 'lucide-react';
 import BriefingView from './components/BriefingView.jsx';
 import TopThreeHeadlines from './components/TopThreeHeadlines.jsx';
@@ -18,6 +19,8 @@ import MinimalRail from './components/MinimalRail.jsx';
 import LeaderboardView from './components/LeaderboardView.jsx';
 import OpenSourcePapersView from './components/OpenSourcePapersView.jsx';
 import ArticleReaderModal from './components/ArticleReaderModal.jsx';
+import RepoReaderModal from './components/RepoReaderModal.jsx';
+import InAppBrowserModal from './components/InAppBrowserModal.jsx';
 import SettingsModal from './components/SettingsModal.jsx';
 import { apiFetch, formatClockTime, formatCountdown, isApkMode, isCloudMode } from './utils.js';
 
@@ -31,6 +34,7 @@ const TOP_NAV = [
 
 const APK_BOTTOM_NAV = [
   { id: 'briefing', label: '今日简报', icon: Newspaper },
+  { id: 'news', label: '实时讯息', icon: Radio },
   { id: 'leaderboard', label: '排行榜', icon: Trophy },
   { id: 'opensource', label: '开源论文', icon: BookOpen },
 ];
@@ -59,6 +63,8 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState('general');
   const [readerArticle, setReaderArticle] = useState(null);
+  const [readerRepo, setReaderRepo] = useState(null);
+  const [browserTarget, setBrowserTarget] = useState(null);
 
   // Quiet feed filters
   const [topic, setTopic] = useState('all');
@@ -97,16 +103,77 @@ export default function App() {
     localStorage.setItem('yarc-theme', darkMode ? 'dark' : 'light');
   }, [darkMode]);
 
-  // Smooth Android hardware Back button handling for Reader drawer
+  // Smooth Android hardware Back button handling for Built-in Browser, Reader & Repo drawers
   useEffect(() => {
     const onPopState = () => {
-      if (readerArticle) {
-        setReaderArticle(null);
+      if (browserTarget) {
+        setBrowserTarget(null);
+        return;
       }
+      if (readerArticle) setReaderArticle(null);
+      if (readerRepo) setReaderRepo(null);
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [readerArticle]);
+  }, [browserTarget, readerArticle, readerRepo]);
+
+  const openInAppBrowser = useCallback((url, title = '') => {
+    if (!url) return;
+    // Inside Android APK: open in the real native WebView overlay (zero iframe blocks & zero page reload on return)
+    if (typeof window !== 'undefined' && typeof window.YarcNativeBrowser?.open === 'function') {
+      try {
+        window.YarcNativeBrowser.open(url, title || '');
+        return;
+      } catch {
+        // fallback to in-app web browser modal
+      }
+    }
+    if (pureMode && window.location.hash !== '#browser') {
+      try {
+        window.history.pushState({ browser: true }, '', `${window.location.pathname}${window.location.search}#browser`);
+      } catch {
+        // ignore
+      }
+    }
+    setBrowserTarget({ url, title: title || '' });
+  }, [pureMode]);
+
+  const closeInAppBrowser = useCallback(() => {
+    setBrowserTarget(null);
+    if (pureMode && window.location.hash === '#browser') {
+      try {
+        window.history.back();
+      } catch {
+        // ignore
+      }
+    }
+  }, [pureMode]);
+
+  // Global interceptor: ensure ZERO links anywhere in the app jump out to an external browser
+  useEffect(() => {
+    const handleGlobalLinkClick = (e) => {
+      if (e.defaultPrevented) return;
+      const anchor = e.target?.closest?.('a[href]');
+      if (!anchor) return;
+      const rawHref = anchor.getAttribute('href') || '';
+      if (!rawHref || rawHref.startsWith('#') || rawHref.startsWith('javascript:')) return;
+      let absUrl;
+      try {
+        absUrl = new URL(anchor.href, window.location.href);
+      } catch {
+        return;
+      }
+      if (absUrl.protocol !== 'http:' && absUrl.protocol !== 'https:') return;
+      const isExternal = absUrl.origin !== window.location.origin;
+      if (!isExternal && anchor.target !== '_blank') return;
+
+      e.preventDefault();
+      openInAppBrowser(absUrl.toString(), (anchor.textContent || '').trim().slice(0, 60));
+    };
+
+    document.addEventListener('click', handleGlobalLinkClick, false);
+    return () => document.removeEventListener('click', handleGlobalLinkClick, false);
+  }, [openInAppBrowser]);
 
   const openReader = useCallback((item) => {
     if (pureMode && window.location.hash !== '#reader') {
@@ -122,6 +189,28 @@ export default function App() {
   const closeReader = useCallback(() => {
     setReaderArticle(null);
     if (pureMode && window.location.hash === '#reader') {
+      try {
+        window.history.back();
+      } catch {
+        // ignore
+      }
+    }
+  }, [pureMode]);
+
+  const openRepo = useCallback((repo) => {
+    if (pureMode && window.location.hash !== '#repo') {
+      try {
+        window.history.pushState({ repo: true }, '', `${window.location.pathname}${window.location.search}#repo`);
+      } catch {
+        // ignore
+      }
+    }
+    setReaderRepo(repo);
+  }, [pureMode]);
+
+  const closeRepo = useCallback(() => {
+    setReaderRepo(null);
+    if (pureMode && window.location.hash === '#repo') {
       try {
         window.history.back();
       } catch {
@@ -368,8 +457,8 @@ export default function App() {
         (settings.llm_base_url || '').includes('localhost')
     );
 
-  // Dedupe top 3 headlines out of the stream on default news overview so the user never sees them twice
-  const showTopThree = activeTab === 'news' && topic === 'all' && !entity && !search && !onlyImportant;
+  // Dedupe top 3 headlines out of the stream on default desktop news overview
+  const showTopThree = !pureMode && activeTab === 'news' && topic === 'all' && !entity && !search && !onlyImportant;
   const topThreeIds = new Set(showTopThree ? (cockpit?.headlines || []).slice(0, 3).map((h) => h.id) : []);
   const streamArticles = showTopThree
     ? articles.filter((a) => !topThreeIds.has(a.id))
@@ -381,26 +470,8 @@ export default function App() {
 
   return (
     <div className={`min-h-screen bg-[#fafbfc] text-slate-900 dark:bg-[#0b0f17] dark:text-slate-100 ${pureMode ? 'pb-16' : ''}`}>
-      {/* Header: Ultra-clean minimal reading header in APK mode, full clean nav on desktop */}
-      {pureMode ? (
-        <header className="sticky top-0 z-30 border-b border-slate-200/70 bg-[#fafbfc]/95 backdrop-blur-md dark:border-slate-800/80 dark:bg-[#0b0f17]/95">
-          <div className="mx-auto flex h-12 max-w-[760px] items-center justify-between px-4">
-            <div className="flex items-center gap-2">
-              <span className="h-2 w-2 rounded-full bg-sky-500" />
-              <span className="text-[15px] font-bold tracking-tight text-slate-900 dark:text-white">
-                YARC News
-              </span>
-            </div>
-            <button
-              onClick={() => setDarkMode((d) => !d)}
-              className="rounded-lg p-1.5 text-slate-400 transition hover:text-slate-700 dark:hover:text-slate-200"
-              aria-label="切换深浅色"
-            >
-              {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
-          </div>
-        </header>
-      ) : (
+      {/* Header: Completely omitted in APK pure reading mode for maximum screen space */}
+      {!pureMode && (
       <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-[#fafbfc]/90 backdrop-blur-md dark:border-slate-800/80 dark:bg-[#0b0f17]/90">
         <div className="mx-auto flex h-14 max-w-[1160px] items-center justify-between gap-4 px-5">
           {/* Left: Minimal Wordmark + 4 Top-Level Tabs */}
@@ -519,7 +590,7 @@ export default function App() {
       )}
 
       {/* Main Centered Editorial Container */}
-      <main className="mx-auto max-w-[1160px] px-5 py-7">
+      <main className={`mx-auto max-w-[1160px] ${pureMode ? 'px-4 pt-5 pb-4' : 'px-5 py-7'}`}>
         {/* Quiet New-Articles Pill */}
         {newIncomingCount > 0 && activeTab === 'news' && (
           <div className="mb-6 flex justify-center">
@@ -541,6 +612,7 @@ export default function App() {
             llmEnabled={llmEnabled}
             refreshSignal={briefingRefreshTick}
             onOpenReader={openReader}
+            onOpenRepo={openRepo}
             onOpenArticle={(item) => handleToggleRead(item.id, true)}
             onOpenFeed={() => setActiveTab('news')}
             onOpenLeaderboard={() => setActiveTab('leaderboard')}
@@ -569,8 +641,8 @@ export default function App() {
             )}
 
             {/* Quiet Single-Line Track Filter Bar */}
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 pb-3 dark:border-slate-800/80">
-              <div className="flex items-center gap-5 overflow-x-auto no-scrollbar">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 pb-3 dark:border-slate-800/80">
+              <div className="flex items-center gap-4 overflow-x-auto no-scrollbar">
                 {TRACK_TABS.map((t) => {
                   const active = topic === t.id;
                   return (
@@ -589,56 +661,58 @@ export default function App() {
                 })}
               </div>
 
-              <div className="flex items-center gap-4 text-xs text-slate-400">
-                {entity && (
-                  <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-200">
-                    {entity}
-                    <button onClick={() => setEntity('')} className="hover:text-rose-500">
-                      <X className="h-3 w-3" />
+              {!pureMode && (
+                <div className="flex items-center gap-4 text-xs text-slate-400">
+                  {entity && (
+                    <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                      {entity}
+                      <button onClick={() => setEntity('')} className="hover:text-rose-500">
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  )}
+
+                  <button
+                    onClick={() => setOnlyImportant((v) => !v)}
+                    className={`transition ${
+                      onlyImportant
+                        ? 'font-semibold text-slate-900 dark:text-sky-400'
+                        : 'hover:text-slate-700 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    {onlyImportant ? '● 仅重点' : '仅重点'}
+                  </button>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={() => setSort('latest')}
+                      className={`transition ${
+                        sort === 'latest'
+                          ? 'font-semibold text-slate-900 dark:text-white'
+                          : 'hover:text-slate-700 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      最新
                     </button>
-                  </span>
-                )}
-
-                <button
-                  onClick={() => setOnlyImportant((v) => !v)}
-                  className={`transition ${
-                    onlyImportant
-                      ? 'font-semibold text-slate-900 dark:text-sky-400'
-                      : 'hover:text-slate-700 dark:hover:text-slate-200'
-                  }`}
-                >
-                  {onlyImportant ? '● 仅重点' : '仅重点'}
-                </button>
-
-                <div className="flex items-center gap-1.5">
-                  <button
-                    onClick={() => setSort('latest')}
-                    className={`transition ${
-                      sort === 'latest'
-                        ? 'font-semibold text-slate-900 dark:text-white'
-                        : 'hover:text-slate-700 dark:hover:text-slate-200'
-                    }`}
-                  >
-                    最新
-                  </button>
-                  <span className="text-slate-300 dark:text-slate-700">/</span>
-                  <button
-                    onClick={() => setSort('hot')}
-                    className={`transition ${
-                      sort === 'hot'
-                        ? 'font-semibold text-slate-900 dark:text-white'
-                        : 'hover:text-slate-700 dark:hover:text-slate-200'
-                    }`}
-                  >
-                    最热
-                  </button>
+                    <span className="text-slate-300 dark:text-slate-700">/</span>
+                    <button
+                      onClick={() => setSort('hot')}
+                      className={`transition ${
+                        sort === 'hot'
+                          ? 'font-semibold text-slate-900 dark:text-white'
+                          : 'hover:text-slate-700 dark:hover:text-slate-200'
+                      }`}
+                    >
+                      最热
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
 
-            {/* Clean 2-Column Reading Layout (70% Main Stream + 30% Quiet Rail) */}
-            <div className="grid grid-cols-1 gap-10 lg:grid-cols-12">
-              <div className="min-w-0 lg:col-span-8">
+            {/* Clean Reading Layout: single-column in pure APK mode, 2-column on desktop */}
+            <div className={`grid grid-cols-1 gap-10 ${pureMode ? '' : 'lg:grid-cols-12'}`}>
+              <div className={`min-w-0 ${pureMode ? '' : 'lg:col-span-8'}`}>
                 {loading ? (
                   <div className="space-y-6 py-2">
                     {[1, 2, 3, 4, 5].map((n) => (
@@ -676,7 +750,8 @@ export default function App() {
                           article={article}
                           openMode={openMode}
                           showEnSubtitle={showEnSubtitle}
-                          onOpenReader={(item) => setReaderArticle(item)}
+                          compact={pureMode}
+                          onOpenReader={openReader}
                           onToggleBookmark={handleToggleBookmark}
                           onToggleRead={handleToggleRead}
                           onBlockDomain={handleBlockDomain}
@@ -701,18 +776,20 @@ export default function App() {
                 )}
               </div>
 
-              {/* Minimal Quiet Right Rail */}
-              <div className="lg:col-span-4">
-                <div className="lg:sticky lg:top-20">
-                  <MinimalRail
-                    trendingEntities={cockpit?.trendingEntities || []}
-                    leaderboardMini={cockpit?.leaderboardMini || null}
-                    activeEntity={entity}
-                    onSelectEntity={(ent) => setEntity(ent)}
-                    onOpenLeaderboard={() => setActiveTab('leaderboard')}
-                  />
+              {/* Minimal Quiet Right Rail (desktop only) */}
+              {!pureMode && (
+                <div className="lg:col-span-4">
+                  <div className="lg:sticky lg:top-20">
+                    <MinimalRail
+                      trendingEntities={cockpit?.trendingEntities || []}
+                      leaderboardMini={cockpit?.leaderboardMini || null}
+                      activeEntity={entity}
+                      onSelectEntity={(ent) => setEntity(ent)}
+                      onOpenLeaderboard={() => setActiveTab('leaderboard')}
+                    />
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           </>
         )}
@@ -739,6 +816,7 @@ export default function App() {
             githubTrending={cockpit?.githubTrending || []}
             openMode={openMode}
             onOpenReader={openReader}
+            onOpenRepo={openRepo}
             onOpenArticle={(item) => handleToggleRead(item.id, true)}
           />
         )}
@@ -822,6 +900,20 @@ export default function App() {
           setArticles((prev) => prev.map((a) => (a.id === updated.id ? { ...a, ...updated } : a)));
           setReaderArticle((curr) => (curr && curr.id === updated.id ? { ...curr, ...updated } : curr));
         }}
+      />
+
+      {/* In-app GitHub Repo Chinese README Reader */}
+      <RepoReaderModal
+        repo={readerRepo}
+        pureMode={pureMode}
+        onClose={closeRepo}
+      />
+
+      {/* Global Built-In Browser Modal (catches all external web links — zero external browser jumps) */}
+      <InAppBrowserModal
+        url={browserTarget?.url || ''}
+        title={browserTarget?.title || ''}
+        onClose={closeInAppBrowser}
       />
 
       {/* Settings Modal */}

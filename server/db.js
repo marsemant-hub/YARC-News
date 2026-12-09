@@ -11,7 +11,7 @@ const DATA_DIR = path.resolve(process.cwd(), 'data');
 const DB_PATH = path.join(DATA_DIR, 'yarc-news.db');
 
 export const DEFAULT_SETTINGS = {
-  refresh_interval_minutes: '20',
+  refresh_interval_minutes: '10',
   auto_translate: 'true',
   proxy_mode: 'auto', // 'auto' | 'direct' | 'custom'
   proxy_url: '',
@@ -25,7 +25,7 @@ export const DEFAULT_SETTINGS = {
   open_mode: 'reader', // 'reader' | 'google_translate' | 'original'
   hide_restricted: 'true',
   blocked_domains: '',
-  max_article_days: '30',
+  max_article_days: '7',
 };
 
 let db;
@@ -163,6 +163,9 @@ export function initDb() {
 
   ensureArticleColumns();
   seedDefaults();
+  // Enforce strict 7-day retention policy
+  updateSettings({ max_article_days: '7' });
+  pruneOldArticles(7);
   rescanArticlesAccess();
   backfillArticleClassification();
   polishStoredTranslations();
@@ -564,11 +567,26 @@ export function refreshAllHotScores() {
   }
 }
 
-export function pruneOldArticles(maxDays = 30) {
-  const cutoff = Date.now() - maxDays * 86_400_000;
-  getDb()
+export function pruneOldArticles(maxDays = 7) {
+  const days = Math.min(7, Math.max(1, Number(maxDays || 7)));
+  const cutoff = Date.now() - days * 86_400_000;
+  const database = getDb();
+
+  // Discard all articles older than 7 days (except user bookmarks)
+  const delArticles = database
     .prepare('DELETE FROM articles WHERE published_at < ? AND is_bookmarked = 0')
     .run(cutoff);
+
+  // Purge stale reader caches, translation caches, and old briefings > 7 days
+  database
+    .prepare(
+      'DELETE FROM article_reader_cache WHERE fetched_at < ? OR article_id NOT IN (SELECT id FROM articles)'
+    )
+    .run(cutoff);
+  database.prepare('DELETE FROM translation_cache WHERE created_at < ?').run(cutoff);
+  database.prepare('DELETE FROM briefings WHERE created_at < ?').run(cutoff);
+
+  return { deletedArticles: delArticles?.changes || 0 };
 }
 
 export function queryArticles({

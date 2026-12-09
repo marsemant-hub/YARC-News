@@ -22,7 +22,7 @@ import {
 } from './db.js';
 import { CATEGORIES } from './sources.js';
 import { TOPIC_META } from './classifier.js';
-import { getGithubTrendingList } from './githubTrending.js';
+import { getGithubRepoReader, getGithubTrendingList } from './githubTrending.js';
 import {
   getLeaderboardMiniSummary,
   queryLeaderboard,
@@ -42,7 +42,7 @@ import {
   testLlmConnection,
   translateSingleArticle,
 } from './translator.js';
-import { getTranslatedArticleReader } from './reader.js';
+import { getTranslatedArticleReader, readExternalUrl } from './reader.js';
 import {
   interpretArticleSignal,
   interpretArticleSignalWithReader,
@@ -277,6 +277,13 @@ async function handleApi(req, res, url) {
     });
   }
 
+  // In-app GitHub Repo Chinese README Reader
+  if (method === 'GET' && pathname === '/api/github/reader') {
+    const repoName = searchParams.get('repo') || '';
+    const data = await getGithubRepoReader(repoName);
+    return sendJson(res, 200, data);
+  }
+
   // Full Global LLM Leaderboard API
   if (method === 'GET' && pathname === '/api/leaderboard') {
     const data = queryLeaderboard({
@@ -305,6 +312,16 @@ async function handleApi(req, res, url) {
   if (method === 'POST' && pathname === '/api/briefing/generate') {
     const briefing = await generateDailyAiBriefing();
     return sendJson(res, 200, { briefing });
+  }
+
+  // In-app Built-In Browser Reader for any external URL
+  if (method === 'GET' && pathname === '/api/browser/read') {
+    const targetUrl = searchParams.get('url') || '';
+    if (!targetUrl) return sendJson(res, 400, { error: '请提供目标网页链接' });
+    const translate = searchParams.get('translate') !== '0';
+    const forceRefresh = searchParams.get('refresh') === '1';
+    const data = await readExternalUrl(targetUrl, { translate, forceRefresh });
+    return sendJson(res, 200, data);
   }
 
   // Sync control

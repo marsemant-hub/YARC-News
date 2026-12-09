@@ -117,7 +117,10 @@ function normalizeUrl(url) {
 }
 
 const AI_KEYWORD_REGEX =
-  /\b(ai|llm|llms|gpt|claude|gemini|openai|anthropic|deepmind|mistral|llama|qwen|deepseek|grok|cursor|copilot|agent|agents|agentic|diffusion|transformer|neural|machine learning|deep learning|rag|fine-tun|inference|gpu|cuda|nvidia|hugging\s*face|multimodal|reasoning|benchmark|model|vlm|sft|rlhf|mcp|robotics|vibe coding|codex|sora|veo|midjourney|perplexity|xai)\b/i;
+  /\b(ai|llm|llms|gpt|claude|gemini|openai|anthropic|deepmind|mistral|llama|qwen|deepseek|grok|cursor|copilot|agent|agents|agentic|diffusion|transformer|neural|machine learning|deep learning|rag|fine-tun|inference|gpu|cuda|nvidia|hugging\s*face|multimodal|reasoning|benchmark|model|vlm|sft|rlhf|mcp|robotics|vibe coding|codex|sora|veo|midjourney|perplexity|xai)\b|人工智能|大模型|智能体|具身智能|算力|多模态|深度求索|通义千问|千问|智谱|月之暗面|豆包|文心|混元|英伟达|芯片|机器人/i;
+
+const RESTRICTED_PUBLISHER_REGEX =
+  /\b(reuters|bloomberg|wall street journal|wsj|financial times|new york times|nytimes|washington post|economist|barron'?s|the information|business insider|forbes|seeking alpha|cnbc|axios|the atlantic|new yorker)\b/i;
 
 async function fetchRssSource(source, settings) {
   const res = await smartFetch(source.url, { timeoutMs: 16_000 }, settings);
@@ -141,21 +144,45 @@ async function fetchRssSource(source, settings) {
   }
 
   const items = [];
-  const needAiFilter = source.id === 'ars-technica-ai' || source.id === 'geekpark' || source.id === 'nvidia-ai-blog';
+  const needAiFilter = [
+    'ars-technica-ai',
+    'geekpark',
+    'nvidia-ai-blog',
+    '36kr-ai-flash',
+    'ithome-ai',
+  ].includes(source.id);
+  const isGoogleNews = source.id === 'google-news-ai-live';
+  const maxEntries = isGoogleNews || source.id === 'ithome-ai' || source.id === '36kr-ai-flash' ? 40 : 25;
 
-  for (const entry of rawEntries.slice(0, 25)) {
-    const title = stripHtml(extractText(entry.title));
+  for (const entry of rawEntries.slice(0, maxEntries)) {
+    let title = stripHtml(extractText(entry.title));
     const url = normalizeUrl(extractLink(entry));
     if (!title || !url) continue;
+
+    let displaySourceName = source.name;
+    if (isGoogleNews) {
+      const pubName = stripHtml(extractText(entry.source));
+      if (pubName && RESTRICTED_PUBLISHER_REGEX.test(pubName)) {
+        continue; // Screen out paywalled / anti-bot publishers right at ingestion
+      }
+      if (pubName) {
+        displaySourceName = pubName;
+        // Remove duplicate " - Publisher" suffix from Google News title
+        const suffix = ` - ${pubName}`;
+        if (title.endsWith(suffix)) {
+          title = title.slice(0, -suffix.length).trim();
+        }
+      }
+    }
 
     const rawDesc =
       extractText(entry.description) ||
       extractText(entry.summary) ||
       extractText(entry['content:encoded']) ||
       extractText(entry.content);
-    const summary = truncateText(stripHtml(rawDesc), 360);
+    const summary = isGoogleNews ? '' : truncateText(stripHtml(rawDesc), 360);
 
-    if (needAiFilter && source.lang === 'en' && !AI_KEYWORD_REGEX.test(`${title} ${summary}`)) {
+    if (needAiFilter && !AI_KEYWORD_REGEX.test(`${title} ${summary}`)) {
       continue;
     }
 
@@ -165,6 +192,11 @@ async function fetchRssSource(source, settings) {
         extractText(entry.updated) ||
         extractText(entry['dc:date'])
     );
+
+    // Enforce 7-day freshness right on ingestion
+    if (Date.now() - publishedAt > 7 * 86_400_000) {
+      continue;
+    }
 
     const author = stripHtml(
       extractText(entry['dc:creator']) ||
@@ -176,7 +208,7 @@ async function fetchRssSource(source, settings) {
 
     items.push({
       sourceId: source.id,
-      sourceName: source.name,
+      sourceName: displaySourceName,
       category: source.category,
       lang: source.lang,
       weight: source.weight,
@@ -243,7 +275,9 @@ async function fetchHuggingFacePapers(source, settings) {
 
 async function fetchHackerNewsAi(source, settings) {
   const cutoffSec = Math.floor((Date.now() - 4 * 86_400_000) / 1000);
+  const cutoff12hSec = Math.floor((Date.now() - 12 * 3_600_000) / 1000);
   const queries = [
+    `https://hn.algolia.com/api/v1/search_by_date?query=AI%20OR%20LLM%20OR%20OpenAI%20OR%20Anthropic%20OR%20Claude%20OR%20Gemini%20OR%20DeepSeek&tags=story&numericFilters=created_at_i>${cutoff12hSec},points>5&hitsPerPage=25`,
     `https://hn.algolia.com/api/v1/search?tags=story&numericFilters=created_at_i>${cutoffSec},points>45&hitsPerPage=60`,
     `https://hn.algolia.com/api/v1/search?query=AI%20OR%20LLM%20OR%20OpenAI%20OR%20Anthropic%20OR%20Claude%20OR%20Gemini&tags=story&numericFilters=created_at_i>${cutoffSec},points>25&hitsPerPage=40`,
   ];
@@ -423,7 +457,7 @@ export async function syncAllSources(onProgress = () => {}) {
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, total || 1) }, () => worker()));
 
   refreshAllHotScores();
-  const maxDays = Number(settings.max_article_days || 30);
+  const maxDays = Math.min(7, Number(settings.max_article_days || 7));
   pruneOldArticles(maxDays);
 
   return {

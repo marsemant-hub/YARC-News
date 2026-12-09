@@ -18,6 +18,7 @@ import {
   ChevronLeft,
 } from 'lucide-react';
 import { apiFetch, CATEGORY_META, formatRelativeTime, getGoogleTranslateUrl } from '../utils.js';
+import MarkdownBlock from './MarkdownBlock.jsx';
 
 export default function ArticleReaderModal({
   article,
@@ -260,9 +261,7 @@ export default function ArticleReaderModal({
                         <Sparkles className="h-3 w-3" />
                         AI 深度信号解读
                       </div>
-                      <div className="text-[13.5px] leading-[1.8] whitespace-pre-wrap text-slate-700 dark:text-slate-200">
-                        {interpretation.text}
-                      </div>
+                      <MarkdownBlock content={interpretation.text} />
                     </div>
                   ) : (
                     <div className="space-y-3 text-[13.5px] leading-[1.75]">

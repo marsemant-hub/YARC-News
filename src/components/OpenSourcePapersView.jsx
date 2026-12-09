@@ -6,6 +6,7 @@ export default function OpenSourcePapersView({
   githubTrending = [],
   openMode = 'reader',
   onOpenReader,
+  onOpenRepo,
   onOpenArticle,
 }) {
   const [papers, setPapers] = useState([]);
@@ -28,7 +29,7 @@ export default function OpenSourcePapersView({
 
   const handlePaperClick = (e, paper) => {
     onOpenArticle?.(paper);
-    if (paper.lang === 'en' && openMode === 'reader' && onOpenReader) {
+    if (onOpenReader) {
       e.preventDefault();
       onOpenReader(paper);
     }
@@ -59,12 +60,11 @@ export default function OpenSourcePapersView({
 
         <div className="divide-y divide-slate-200/70 dark:divide-slate-800/70">
           {githubTrending.map((repo) => (
-            <a
+            <button
               key={repo.id}
-              href={repo.url}
-              target="_blank"
-              rel="noreferrer"
-              className="group block py-4 transition"
+              type="button"
+              onClick={() => onOpenRepo?.(repo)}
+              className="group block w-full py-4 text-left transition"
             >
               <div className="flex items-center justify-between gap-3">
                 <div className="flex min-w-0 items-center gap-2">
@@ -87,9 +87,8 @@ export default function OpenSourcePapersView({
               </p>
               <div className="mt-2 flex items-center gap-2 text-[11px] text-slate-400">
                 {repo.language && <span>{repo.language}</span>}
-                <ExternalLink className="h-3 w-3 opacity-0 transition group-hover:opacity-100" />
               </div>
-            </a>
+            </button>
           ))}
           {githubTrending.length === 0 && (
             <div className="py-10 text-center text-xs text-slate-400">

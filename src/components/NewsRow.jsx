@@ -6,6 +6,7 @@ export default function NewsRow({
   article,
   openMode = 'reader',
   showEnSubtitle = false,
+  compact = false,
   onOpenReader,
   onToggleBookmark,
   onToggleRead,
@@ -24,7 +25,7 @@ export default function NewsRow({
     if (!target.isRead) {
       onToggleRead?.(target.id, true);
     }
-    if (target.lang === 'en' && openMode === 'reader' && onOpenReader) {
+    if (openMode === 'reader' && onOpenReader) {
       e.preventDefault();
       onOpenReader(target);
     }
@@ -67,8 +68,8 @@ export default function NewsRow({
         )}
       </a>
 
-      {/* Concise 1-2 line Chinese context */}
-      {summary && (
+      {/* Concise 1-2 line Chinese context (hidden in compact pure APK mode for fast scanning) */}
+      {!compact && summary && (
         <p className="mt-1.5 line-clamp-2 text-[13.5px] leading-[1.65] text-slate-500 dark:text-slate-400">
           {summary}
         </p>
@@ -124,7 +125,8 @@ export default function NewsRow({
           )}
         </div>
 
-        {/* Quiet Hover-Reveal Actions */}
+        {/* Quiet Hover-Reveal Actions (hidden in compact pure APK mode) */}
+        {!compact && (
         <div className="flex items-center gap-1 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
           {isEnglish && (
             <a
@@ -169,6 +171,7 @@ export default function NewsRow({
             </button>
           )}
         </div>
+        )}
       </div>
 
       {/* Expandable Related Sources (hidden by default to keep stream calm) */}

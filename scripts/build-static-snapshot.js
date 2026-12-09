@@ -12,7 +12,7 @@ import {
 import { CATEGORIES } from '../server/sources.js';
 import { TOPIC_META } from '../server/classifier.js';
 import { syncAllSources } from '../server/fetcher.js';
-import { syncGithubTrendingAi, getGithubTrendingList } from '../server/githubTrending.js';
+import { syncGithubTrendingAi, getGithubTrendingList, getGithubRepoReader } from '../server/githubTrending.js';
 import {
   getLeaderboardLastUpdated,
   getLeaderboardMiniSummary,
@@ -135,6 +135,21 @@ async function main() {
     }
   }
   console.log(`  Pre-cached ${cachedCount} full Chinese reader views.`);
+
+  // Pre-cache top 10 GitHub AI Rising repo Chinese readers for instant in-app viewing
+  const reposDir = path.join(OUT_DIR, 'repos');
+  fs.mkdirSync(reposDir, { recursive: true });
+  const ghTargets = getGithubTrendingList(10);
+  console.log(`[Snapshot] Pre-caching in-app Chinese README readers for ${ghTargets.length} GitHub repos...`);
+  for (const r of ghTargets) {
+    try {
+      const readerData = await getGithubRepoReader(r.fullName);
+      const safeKey = r.fullName.replace(/[^a-zA-Z0-9._-]/g, '__');
+      writeJson(path.join(reposDir, `${safeKey}.json`), readerData);
+    } catch {
+      // skip
+    }
+  }
 
   // Export all static API JSON bundles
   const stats = getStats();

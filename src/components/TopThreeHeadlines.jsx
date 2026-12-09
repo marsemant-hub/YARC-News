@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Sparkles, RefreshCw, Settings, X } from 'lucide-react';
 import { formatRelativeTime, getGoogleTranslateUrl } from '../utils.js';
+import MarkdownBlock from './MarkdownBlock.jsx';
 
 export default function TopThreeHeadlines({
   headlines = [],
@@ -22,7 +23,7 @@ export default function TopThreeHeadlines({
 
   const handleClick = (e, item) => {
     onOpenArticle?.(item);
-    if (item.lang === 'en' && openMode === 'reader' && onOpenReader) {
+    if (openMode === 'reader' && onOpenReader) {
       e.preventDefault();
       onOpenReader(item);
     }
@@ -93,9 +94,7 @@ export default function TopThreeHeadlines({
           )}
 
           {latestBriefing ? (
-            <div className="text-sm leading-7 whitespace-pre-wrap text-slate-700 dark:text-slate-200">
-              {latestBriefing.content}
-            </div>
+            <MarkdownBlock content={latestBriefing.content} className="text-sm" />
           ) : (
             <p className="text-xs text-slate-400">
               尚未生成晨报。支持 DeepSeek / OpenAI / Gemini / 硅基流动 / 本地 Ollama。

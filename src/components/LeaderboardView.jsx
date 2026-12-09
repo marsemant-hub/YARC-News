@@ -230,9 +230,9 @@ export default function LeaderboardView({ pureMode = false, onJumpToEntityNews }
         </div>
       )}
 
-      {/* Top 3 Podium Cards */}
+      {/* Top 3 Podium Cards (compact 2-row height) */}
       {!loading && top3.length > 0 && (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
           {top3.map((m, i) => {
             const style = medalStyles[i];
             const score = getPrimaryValue(m);
@@ -240,71 +240,62 @@ export default function LeaderboardView({ pureMode = false, onJumpToEntityNews }
             return (
               <div
                 key={m.id}
-                className={`flex flex-col justify-between rounded-2xl border p-4 shadow-2xs ${style.ring}`}
+                className={`rounded-xl border px-3 py-2.5 shadow-2xs ${style.ring}`}
               >
-                <div>
-                  <div className="mb-2 flex items-center justify-between gap-2">
-                    <span className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${style.badge}`}>
+                {/* Row 1: Rank badge + Model Name + Score */}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold ${style.badge}`}>
                       {style.label}
                     </span>
-                    <div className="flex items-center gap-1">
-                      {m.isOpenWeights ? (
-                        <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
-                          开源权重
-                        </span>
-                      ) : (
-                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-                          闭源商用
-                        </span>
-                      )}
-                      {m.isReasoning && (
-                        <span className="rounded bg-violet-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 dark:text-violet-300">
-                          推理
-                        </span>
-                      )}
-                    </div>
+                    <span className="truncate text-[13px] font-bold text-slate-900 dark:text-white">
+                      {m.name}
+                    </span>
                   </div>
+                  <div className="shrink-0 text-right tabular-nums">
+                    <span className="text-[17px] leading-none font-extrabold tracking-tight text-slate-900 dark:text-white">
+                      {score ?? '-'}
+                    </span>
+                    <span className="ml-0.5 text-[10px] font-medium text-slate-400">
+                      {activeDimMeta.unit}
+                    </span>
+                  </div>
+                </div>
 
-                  <div className="text-sm font-bold text-slate-900 dark:text-white">
-                    {m.name}
-                  </div>
-                  <div className="mt-1 flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+                {/* Row 2: Creator · Context + Tags + Price/Speed */}
+                <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                  <div className="flex min-w-0 items-center gap-1.5 truncate">
                     <span
-                      className="inline-block h-2.5 w-2.5 rounded-full"
+                      className="inline-block h-2 w-2 shrink-0 rounded-full"
                       style={{ backgroundColor: m.creatorColor }}
                     />
                     {newsEntity && onJumpToEntityNews ? (
                       <button
                         onClick={() => onJumpToEntityNews(newsEntity)}
-                        className="font-medium hover:text-sky-600 hover:underline dark:hover:text-sky-400"
+                        className="truncate font-medium hover:text-sky-600 hover:underline dark:hover:text-sky-400"
                         title={`查看 ${m.creator} 最新 AI 资讯`}
                       >
                         {m.creator}
                       </button>
                     ) : (
-                      <span className="font-medium">{m.creator}</span>
+                      <span className="truncate font-medium">{m.creator}</span>
                     )}
-                    <span>·</span>
-                    <span>上下文 {formatContext(m.contextWindow)}</span>
-                  </div>
-                </div>
-
-                <div className="mt-3 flex items-end justify-between border-t border-slate-200/70 pt-3 dark:border-slate-800">
-                  <div>
-                    <div className="text-[10px] text-slate-400">{activeDimMeta.label}</div>
-                    <div className="text-2xl font-extrabold tracking-tight text-slate-900 tabular-nums dark:text-white">
-                      {score ?? '-'}
-                      <span className="ml-1 text-xs font-medium text-slate-400">
-                        {activeDimMeta.unit}
+                    <span className="shrink-0">· {formatContext(m.contextWindow)}</span>
+                    {m.isOpenWeights && (
+                      <span className="shrink-0 rounded bg-emerald-500/15 px-1 py-0 text-[9.5px] font-semibold text-emerald-700 dark:text-emerald-300">
+                        开源
                       </span>
-                    </div>
+                    )}
+                    {m.isReasoning && (
+                      <span className="shrink-0 rounded bg-violet-500/15 px-1 py-0 text-[9.5px] font-semibold text-violet-700 dark:text-violet-300">
+                        推理
+                      </span>
+                    )}
                   </div>
 
-                  <div className="text-right text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
-                    <div>
-                      API: {formatPrice(m.priceInput)} / {formatPrice(m.priceOutput)}
-                    </div>
-                    {m.outputSpeed && <div>速度: {m.outputSpeed} tok/s</div>}
+                  <div className="shrink-0 text-[10.5px] text-slate-400 tabular-nums">
+                    {formatPrice(m.priceInput)}/{formatPrice(m.priceOutput)}
+                    {m.outputSpeed ? ` · ${m.outputSpeed} t/s` : ''}
                   </div>
                 </div>
               </div>
@@ -438,200 +429,283 @@ export default function LeaderboardView({ pureMode = false, onJumpToEntityNews }
             )}
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[780px] text-left text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/90 text-[11px] font-semibold text-slate-500 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-400">
-                  <th className="w-14 px-3.5 py-2.5 text-center">排名</th>
-                  <th className="px-3.5 py-2.5">模型 / 厂商</th>
-                  <th className="w-40 px-3.5 py-2.5">
-                    {dimension === 'intelligence' || dimension === 'open'
-                      ? '综合智力分 ★'
-                      : '综合智力分'}
-                  </th>
-                  <th className="w-28 px-3.5 py-2.5">
-                    {dimension === 'coding' ? '编程/Agent ★' : '编程/Agent'}
-                  </th>
-                  <th className="w-28 px-3.5 py-2.5">
-                    {dimension === 'reasoning' ? '前沿推理 ★' : '前沿推理'}
-                  </th>
-                  <th className="w-32 px-3.5 py-2.5">API 价格 (入/出)</th>
-                  <th className="w-24 px-3.5 py-2.5">
-                    {dimension === 'speed' ? '速度 ★' : '速度'}
-                  </th>
-                  <th className="w-20 px-3.5 py-2.5 text-right">上下文</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
-                {models.map((m) => {
-                  const pct = Math.min(100, Math.round(((m.intelligenceIndex || 0) / Math.max(65, maxPrimaryScore)) * 100));
-                  const newsEntity = mapCreatorToNewsEntity(m.creator);
-                  return (
-                    <tr
-                      key={m.id}
-                      className="transition hover:bg-slate-50/80 dark:hover:bg-slate-800/35"
-                    >
-                      {/* Rank */}
-                      <td className="px-3.5 py-3 text-center font-bold tabular-nums">
-                        {m.rank === 1 ? (
-                          <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-amber-500 text-[11px] text-white">
-                            1
-                          </span>
-                        ) : m.rank === 2 ? (
-                          <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-slate-400 text-[11px] text-white">
-                            2
-                          </span>
-                        ) : m.rank === 3 ? (
-                          <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-orange-500 text-[11px] text-white">
-                            3
-                          </span>
-                        ) : (
-                          <span className="text-slate-400">{m.rank}</span>
-                        )}
-                      </td>
+          <>
+            {/* Compact Mobile / APK List (each row ~48px tall, zero horizontal cut-off) */}
+            <div className={pureMode ? 'divide-y divide-slate-100 dark:divide-slate-800/70' : 'divide-y divide-slate-100 md:hidden dark:divide-slate-800/70'}>
+              {models.map((m) => {
+                const primaryScore = getPrimaryValue(m);
+                const pct = Math.min(100, Math.round(((m.intelligenceIndex || 0) / Math.max(65, maxPrimaryScore)) * 100));
+                return (
+                  <div
+                    key={m.id}
+                    className="flex items-center gap-2.5 px-3 py-2"
+                  >
+                    {/* Compact Rank */}
+                    <div className="w-6 shrink-0 text-center text-[11px] font-bold tabular-nums">
+                      {m.rank === 1 ? (
+                        <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-amber-500 text-[10px] text-white">
+                          1
+                        </span>
+                      ) : m.rank === 2 ? (
+                        <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-slate-400 text-[10px] text-white">
+                          2
+                        </span>
+                      ) : m.rank === 3 ? (
+                        <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-orange-500 text-[10px] text-white">
+                          3
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">{m.rank}</span>
+                      )}
+                    </div>
 
-                      {/* Model & Creator */}
-                      <td className="px-3.5 py-3">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-semibold text-slate-900 dark:text-slate-100">
-                            {m.name}
+                    {/* Model Name + Creator/Meta in 2 tight lines */}
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[13px] leading-snug font-semibold text-slate-900 dark:text-slate-100">
+                        {m.name}
+                      </div>
+                      <div className="mt-0.5 flex items-center gap-1.5 truncate text-[10.5px] text-slate-400">
+                        <span
+                          className="inline-block h-1.5 w-1.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: m.creatorColor }}
+                        />
+                        <span className="truncate text-slate-500 dark:text-slate-400">{m.creator}</span>
+                        {m.isOpenWeights && (
+                          <span className="shrink-0 rounded bg-emerald-500/15 px-1 text-[9.5px] font-semibold text-emerald-700 dark:text-emerald-300">
+                            开源
                           </span>
-                          {m.isOpenWeights && (
-                            <span className="rounded bg-emerald-500/15 px-1.5 py-0.2 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
-                              开源
+                        )}
+                        {m.isReasoning && (
+                          <span className="shrink-0 rounded bg-violet-500/15 px-1 text-[9.5px] font-medium text-violet-700 dark:text-violet-300">
+                            推理
+                          </span>
+                        )}
+                        {m.codingScore != null && dimension !== 'coding' && (
+                          <span className="shrink-0 tabular-nums">· 编程 {m.codingScore.toFixed(0)}%</span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Right Primary Score + Mini Bar */}
+                    <div className="w-16 shrink-0 text-right tabular-nums">
+                      <div className="text-[13.5px] leading-tight font-bold text-sky-600 dark:text-sky-400">
+                        {primaryScore ?? '-'}
+                        {primaryScore != null && (
+                          <span className="ml-0.5 text-[9.5px] font-normal text-slate-400">
+                            {activeDimMeta.unit === 'tok/s' ? '' : activeDimMeta.unit}
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-sky-500 to-indigo-500"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Full Table (compact rows) */}
+            {!pureMode && (
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full min-w-[780px] text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/90 text-[11px] font-semibold text-slate-500 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-400">
+                    <th className="w-12 px-3 py-2 text-center">排名</th>
+                    <th className="px-3 py-2">模型 / 厂商</th>
+                    <th className="w-36 px-3 py-2">
+                      {dimension === 'intelligence' || dimension === 'open'
+                        ? '综合智力分 ★'
+                        : '综合智力分'}
+                    </th>
+                    <th className="w-24 px-3 py-2">
+                      {dimension === 'coding' ? '编程/Agent ★' : '编程/Agent'}
+                    </th>
+                    <th className="w-24 px-3 py-2">
+                      {dimension === 'reasoning' ? '前沿推理 ★' : '前沿推理'}
+                    </th>
+                    <th className="w-28 px-3 py-2">API 价格</th>
+                    <th className="w-24 px-3 py-2">
+                      {dimension === 'speed' ? '速度 ★' : '速度'}
+                    </th>
+                    <th className="w-16 px-3 py-2 text-right">上下文</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                  {models.map((m) => {
+                    const pct = Math.min(100, Math.round(((m.intelligenceIndex || 0) / Math.max(65, maxPrimaryScore)) * 100));
+                    const newsEntity = mapCreatorToNewsEntity(m.creator);
+                    return (
+                      <tr
+                        key={m.id}
+                        className="transition hover:bg-slate-50/80 dark:hover:bg-slate-800/35"
+                      >
+                        {/* Rank */}
+                        <td className="px-3 py-2 text-center font-bold tabular-nums">
+                          {m.rank === 1 ? (
+                            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-amber-500 text-[10px] text-white">
+                              1
                             </span>
-                          )}
-                          {m.isReasoning && (
-                            <span className="rounded bg-violet-500/15 px-1.5 py-0.2 text-[10px] font-medium text-violet-700 dark:text-violet-300">
-                              推理
+                          ) : m.rank === 2 ? (
+                            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-slate-400 text-[10px] text-white">
+                              2
                             </span>
-                          )}
-                        </div>
-                        <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-400">
-                          <span
-                            className="inline-block h-2 w-2 rounded-full"
-                            style={{ backgroundColor: m.creatorColor }}
-                          />
-                          {newsEntity && onJumpToEntityNews ? (
-                            <button
-                              onClick={() => onJumpToEntityNews(newsEntity)}
-                              className="hover:text-sky-600 hover:underline dark:hover:text-sky-400"
-                              title={`点击查看 ${m.creator} 相关最新 AI 资讯`}
-                            >
-                              {m.creator}
-                            </button>
+                          ) : m.rank === 3 ? (
+                            <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-orange-500 text-[10px] text-white">
+                              3
+                            </span>
                           ) : (
-                            <span>{m.creator}</span>
+                            <span className="text-slate-400">{m.rank}</span>
                           )}
-                        </div>
-                      </td>
+                        </td>
 
-                      {/* Intelligence Index with bar */}
-                      <td className="px-3.5 py-3 tabular-nums">
-                        {m.intelligenceIndex != null ? (
-                          <div>
-                            <div className="flex items-center justify-between">
-                              <span
-                                className={`font-bold ${
-                                  dimension === 'intelligence' || dimension === 'open'
-                                    ? 'text-sky-600 dark:text-sky-400'
-                                    : 'text-slate-800 dark:text-slate-200'
-                                }`}
-                              >
-                                {m.intelligenceIndex.toFixed(1)}
+                        {/* Model & Creator (compact 2 lines max) */}
+                        <td className="px-3 py-2">
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate font-semibold text-slate-900 dark:text-slate-100">
+                              {m.name}
+                            </span>
+                            {m.isOpenWeights && (
+                              <span className="shrink-0 rounded bg-emerald-500/15 px-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                开源
                               </span>
-                              {dimension === 'value' && m.valueScore != null && (
-                                <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400">
-                                  性价比 {m.valueScore}
-                                </span>
-                              )}
-                            </div>
-                            <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                              <div
-                                className="h-full rounded-full bg-gradient-to-r from-sky-500 to-indigo-500"
-                                style={{ width: `${pct}%` }}
-                              />
-                            </div>
+                            )}
+                            {m.isReasoning && (
+                              <span className="shrink-0 rounded bg-violet-500/15 px-1 text-[10px] font-medium text-violet-700 dark:text-violet-300">
+                                推理
+                              </span>
+                            )}
                           </div>
-                        ) : (
-                          <span className="text-slate-400">-</span>
-                        )}
-                      </td>
+                          <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-400">
+                            <span
+                              className="inline-block h-1.5 w-1.5 rounded-full"
+                              style={{ backgroundColor: m.creatorColor }}
+                            />
+                            {newsEntity && onJumpToEntityNews ? (
+                              <button
+                                onClick={() => onJumpToEntityNews(newsEntity)}
+                                className="hover:text-sky-600 hover:underline dark:hover:text-sky-400"
+                                title={`点击查看 ${m.creator} 相关最新 AI 资讯`}
+                              >
+                                {m.creator}
+                              </button>
+                            ) : (
+                              <span>{m.creator}</span>
+                            )}
+                          </div>
+                        </td>
 
-                      {/* Coding / Agent */}
-                      <td className="px-3.5 py-3 tabular-nums">
-                        {m.codingScore != null ? (
-                          <span
-                            className={
-                              dimension === 'coding'
-                                ? 'font-bold text-sky-600 dark:text-sky-400'
-                                : 'font-medium text-slate-700 dark:text-slate-300'
-                            }
-                          >
-                            {m.codingScore.toFixed(1)}%
-                          </span>
-                        ) : (
-                          <span className="text-slate-400">-</span>
-                        )}
-                      </td>
+                        {/* Intelligence Index with bar */}
+                        <td className="px-3 py-2 tabular-nums">
+                          {m.intelligenceIndex != null ? (
+                            <div>
+                              <div className="flex items-center justify-between">
+                                <span
+                                  className={`font-bold ${
+                                    dimension === 'intelligence' || dimension === 'open'
+                                      ? 'text-sky-600 dark:text-sky-400'
+                                      : 'text-slate-800 dark:text-slate-200'
+                                  }`}
+                                >
+                                  {m.intelligenceIndex.toFixed(1)}
+                                </span>
+                                {dimension === 'value' && m.valueScore != null && (
+                                  <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                                    性价比 {m.valueScore}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="mt-0.5 h-1 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                                <div
+                                  className="h-full rounded-full bg-gradient-to-r from-sky-500 to-indigo-500"
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="text-slate-400">-</span>
+                          )}
+                        </td>
 
-                      {/* Reasoning */}
-                      <td className="px-3.5 py-3 tabular-nums">
-                        {m.reasoningScore != null ? (
-                          <span
-                            className={
-                              dimension === 'reasoning'
-                                ? 'font-bold text-sky-600 dark:text-sky-400'
-                                : 'font-medium text-slate-700 dark:text-slate-300'
-                            }
-                          >
-                            {m.reasoningScore.toFixed(1)}%
-                          </span>
-                        ) : (
-                          <span className="text-slate-400">-</span>
-                        )}
-                      </td>
+                        {/* Coding / Agent */}
+                        <td className="px-3 py-2 tabular-nums">
+                          {m.codingScore != null ? (
+                            <span
+                              className={
+                                dimension === 'coding'
+                                  ? 'font-bold text-sky-600 dark:text-sky-400'
+                                  : 'font-medium text-slate-700 dark:text-slate-300'
+                              }
+                            >
+                              {m.codingScore.toFixed(1)}%
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">-</span>
+                          )}
+                        </td>
 
-                      {/* API Price */}
-                      <td className="px-3.5 py-3 text-[11px] text-slate-600 tabular-nums dark:text-slate-300">
-                        {m.priceInput != null || m.priceOutput != null ? (
-                          <span>
-                            {formatPrice(m.priceInput)}{' '}
-                            <span className="text-slate-400">/</span>{' '}
-                            {formatPrice(m.priceOutput)}
-                          </span>
-                        ) : (
-                          <span className="text-slate-400">-</span>
-                        )}
-                      </td>
+                        {/* Reasoning */}
+                        <td className="px-3 py-2 tabular-nums">
+                          {m.reasoningScore != null ? (
+                            <span
+                              className={
+                                dimension === 'reasoning'
+                                  ? 'font-bold text-sky-600 dark:text-sky-400'
+                                  : 'font-medium text-slate-700 dark:text-slate-300'
+                              }
+                            >
+                              {m.reasoningScore.toFixed(1)}%
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">-</span>
+                          )}
+                        </td>
 
-                      {/* Speed */}
-                      <td className="px-3.5 py-3 tabular-nums">
-                        {m.outputSpeed != null ? (
-                          <span
-                            className={
-                              dimension === 'speed'
-                                ? 'font-bold text-emerald-600 dark:text-emerald-400'
-                                : 'text-slate-600 dark:text-slate-300'
-                            }
-                          >
-                            {m.outputSpeed} <span className="text-[10px] text-slate-400">tok/s</span>
-                          </span>
-                        ) : (
-                          <span className="text-slate-400">-</span>
-                        )}
-                      </td>
+                        {/* API Price */}
+                        <td className="px-3 py-2 text-[11px] text-slate-600 tabular-nums dark:text-slate-300">
+                          {m.priceInput != null || m.priceOutput != null ? (
+                            <span>
+                              {formatPrice(m.priceInput)}{' '}
+                              <span className="text-slate-400">/</span>{' '}
+                              {formatPrice(m.priceOutput)}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">-</span>
+                          )}
+                        </td>
 
-                      {/* Context */}
-                      <td className="px-3.5 py-3 text-right text-[11px] font-medium text-slate-500 tabular-nums dark:text-slate-400">
-                        {formatContext(m.contextWindow)}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                        {/* Speed */}
+                        <td className="px-3 py-2 tabular-nums">
+                          {m.outputSpeed != null ? (
+                            <span
+                              className={
+                                dimension === 'speed'
+                                  ? 'font-bold text-emerald-600 dark:text-emerald-400'
+                                  : 'text-slate-600 dark:text-slate-300'
+                              }
+                            >
+                              {m.outputSpeed} <span className="text-[10px] text-slate-400">t/s</span>
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">-</span>
+                          )}
+                        </td>
+
+                        {/* Context */}
+                        <td className="px-3 py-2 text-right text-[11px] font-medium text-slate-500 tabular-nums dark:text-slate-400">
+                          {formatContext(m.contextWindow)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            )}
+          </>
         )}
       </div>
     </div>

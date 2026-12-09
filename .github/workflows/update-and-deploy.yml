@@ -2,8 +2,8 @@ name: Update AI Briefing & Deploy Cloud Web
 
 on:
   schedule:
-    # Auto-refresh every 30 minutes, 24/7
-    - cron: '*/30 * * * *'
+    # Auto-refresh every 15 minutes, 24/7 (strict 7-day rolling window)
+    - cron: '*/15 * * * *'
   workflow_dispatch:
   push:
     branches:

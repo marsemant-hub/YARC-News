@@ -300,6 +300,30 @@ export async function handleCloudApi(path, options = {}) {
     return fetchStaticJson('sources.json');
   }
 
+  // In-app GitHub Repo Chinese README reader
+  if (method === 'GET' && pathname === '/api/github/reader') {
+    const repoName = sp.get('repo') || '';
+    const safeKey = repoName.replace(/[^a-zA-Z0-9._-]/g, '__');
+    try {
+      const res = await fetch(`./static-api/repos/${encodeURIComponent(safeKey)}.json`);
+      if (res.ok) return await res.json();
+    } catch {
+      // fallback
+    }
+    const cockpit = await fetchStaticJson('cockpit.json');
+    const found = (cockpit.githubTrending || []).find((r) => r.fullName === repoName);
+    return {
+      repo: found || { fullName: repoName, url: `https://github.com/${repoName}`, stars: 0, descriptionZh: '' },
+      blocks: [],
+      interpretation: {
+        mode: 'builtin',
+        essence: found?.descriptionZh || found?.description || `${repoName} 开源项目`,
+        behind: '近期在 GitHub 社区关注度上升的 AI 开源项目。',
+        action: '可以点右上角「GitHub 原页」在内置浏览器中查看完整代码和文档。',
+      },
+    };
+  }
+
   // Manual Refresh -> bust static cache and fetch freshest 30-min cloud snapshot!
   if (method === 'POST' && (pathname === '/api/sync' || pathname === '/api/leaderboard/sync')) {
     staticCache.clear();
@@ -476,6 +500,56 @@ export async function handleCloudApi(path, options = {}) {
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || `连接失败 (${r.status})`);
     return d;
+  }
+
+  // In-app Built-In Browser Reader for cloud static web mode
+  if (method === 'GET' && pathname === '/api/browser/read') {
+    const rawTarget = searchParams.get('url') || '';
+    if (!rawTarget) throw new Error('请提供目标网页链接');
+    let targetUrl = rawTarget;
+    let host = '';
+    try {
+      const u = new URL(targetUrl);
+      if (u.hostname.endsWith('translate.google.com') && u.searchParams.get('u')) {
+        targetUrl = u.searchParams.get('u');
+        host = new URL(targetUrl).hostname.replace(/^www\./, '');
+      } else {
+        host = u.hostname.replace(/^www\./, '');
+      }
+    } catch {
+      throw new Error('无效的网页链接');
+    }
+
+    const res = await fetch(`https://r.jina.ai/${targetUrl}`, {
+      headers: { Accept: 'text/plain' },
+    });
+    if (!res.ok) throw new Error(`页面读取失败 (${res.status})`);
+    const md = await res.text();
+    const titleMatch = md.match(/^Title:\s*(.+)$/m);
+    const title = titleMatch?.[1]?.trim() || host;
+    const bodyMd = md.replace(/^Title:[\s\S]*?Markdown Content:\s*/i, '');
+    const blocks = bodyMd
+      .split(/\n{2,}/)
+      .map((chunk) => chunk.replace(/!\[[^\]]*\]\([^)]+\)/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[*_`]/g, '').trim())
+      .filter((t) => t.length >= 16)
+      .slice(0, 60)
+      .map((t) => ({
+        type: /^#{1,3}\s+/.test(t) ? 'heading' : 'paragraph',
+        text: t.replace(/^#{1,3}\s+/, ''),
+        textZh: t.replace(/^#{1,3}\s+/, ''),
+      }));
+
+    return {
+      url: targetUrl,
+      host,
+      lang: /[\u4e00-\u9fff]{6,}/.test(title + (blocks[0]?.text || '')) ? 'zh' : 'en',
+      title,
+      titleZh: title,
+      blocks,
+      restricted: false,
+      sourceMethod: 'jina',
+      fetchedAt: Date.now(),
+    };
   }
 
   return { ok: true };

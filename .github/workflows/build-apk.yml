@@ -41,15 +41,21 @@ jobs:
           fi
 
       - name: Compile YARC-News Android APK
+        id: build_apk
         working-directory: android-app
+        shell: bash
         run: |
-          echo "Building APK pointing to: ${{ steps.resolve_url.outputs.url }}"
+          VERSION=$(grep -oP 'versionName\s+"\K[^"]+' app/build.gradle || echo "1.0.0")
+          APK_NAME="YARC-News-v${VERSION}.apk"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+          echo "Building ${APK_NAME} pointing to: ${{ steps.resolve_url.outputs.url }}"
           gradle assembleRelease -PYARC_URL="${{ steps.resolve_url.outputs.url }}"
-          cp app/build/outputs/apk/release/app-release.apk ../YARC-News.apk
+          cp app/build/outputs/apk/release/app-release.apk "../${APK_NAME}"
 
-      - name: Upload YARC-News.apk artifact
+      - name: Upload versioned APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: YARC-News-Android-APK
-          path: YARC-News.apk
+          name: YARC-News-v${{ steps.build_apk.outputs.version }}-APK
+          path: ${{ steps.build_apk.outputs.apk_name }}
           retention-days: 30

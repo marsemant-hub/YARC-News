@@ -54,9 +54,9 @@ jobs:
       - name: Fetch global AI feeds, translate, build Briefing & LLM Leaderboard snapshot
         env:
           LLM_API_KEY: ${{ secrets.LLM_API_KEY || '' }}
-          LLM_BASE_URL: ${{ vars.LLM_BASE_URL || secrets.LLM_BASE_URL || 'https://api.anthropic.com/v1' }}
-          LLM_MODEL: ${{ vars.LLM_MODEL || secrets.LLM_MODEL || 'claude-opus-5.5' }}
-          LLM_PROVIDER_FORMAT: ${{ vars.LLM_PROVIDER_FORMAT || 'auto' }}
+          LLM_BASE_URL: ${{ secrets.LLM_BASE_URL || vars.LLM_BASE_URL || 'https://api.anthropic.com/v1' }}
+          LLM_MODEL: ${{ secrets.LLM_MODEL || vars.LLM_MODEL || 'claude-opus-5.5' }}
+          LLM_PROVIDER_FORMAT: ${{ secrets.LLM_PROVIDER_FORMAT || vars.LLM_PROVIDER_FORMAT || 'auto' }}
           WORKER_URL: ${{ vars.WORKER_URL || secrets.WORKER_URL || '' }}
         run: npm run snapshot
 

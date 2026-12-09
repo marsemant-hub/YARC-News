@@ -61,7 +61,7 @@ function mapCreatorToNewsEntity(creator) {
   return '';
 }
 
-export default function LeaderboardView({ onJumpToEntityNews }) {
+export default function LeaderboardView({ pureMode = false, onJumpToEntityNews }) {
   const [dimension, setDimension] = useState('intelligence');
   const [license, setLicense] = useState('all');
   const [creator, setCreator] = useState('');
@@ -186,14 +186,16 @@ export default function LeaderboardView({ onJumpToEntityNews }) {
             </div>
           </div>
 
-          <button
-            onClick={handleSync}
-            disabled={syncing}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-2 text-xs font-medium text-white transition hover:bg-sky-500 disabled:opacity-60"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
-            {syncing ? '正在同步最新榜单…' : '立即刷新榜单'}
-          </button>
+          {!pureMode && (
+            <button
+              onClick={handleSync}
+              disabled={syncing}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-3.5 py-2 text-xs font-medium text-white transition hover:bg-sky-500 disabled:opacity-60"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
+              {syncing ? '正在同步最新榜单…' : '立即刷新榜单'}
+            </button>
+          )}
         </div>
 
         {/* 6 Dimension Tabs */}
@@ -311,7 +313,8 @@ export default function LeaderboardView({ onJumpToEntityNews }) {
         </div>
       )}
 
-      {/* Filters & Controls */}
+      {/* Filters & Controls (hidden in pure APK reading mode) */}
+      {!pureMode && (
       <div className="rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-2xs dark:border-slate-800 dark:bg-[#101725]">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           {/* Search + License */}
@@ -405,6 +408,7 @@ export default function LeaderboardView({ onJumpToEntityNews }) {
           </div>
         )}
       </div>
+      )}
 
       {/* Main Leaderboard Table */}
       <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xs dark:border-slate-800 dark:bg-[#101725]">

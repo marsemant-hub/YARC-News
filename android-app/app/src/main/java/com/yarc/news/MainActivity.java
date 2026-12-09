@@ -54,6 +54,7 @@ public class MainActivity extends AppCompatActivity {
         settings.setJavaScriptCanOpenWindowsAutomatically(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+        settings.setUserAgentString(settings.getUserAgentString() + " YARC-Android-APK");
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -107,7 +108,11 @@ public class MainActivity extends AppCompatActivity {
         if (savedInstanceState != null) {
             webView.restoreState(savedInstanceState);
         } else {
-            webView.loadUrl(BuildConfig.YARC_URL);
+            String startUrl = BuildConfig.YARC_URL;
+            if (!startUrl.contains("apk=1")) {
+                startUrl += (startUrl.contains("?") ? "&apk=1" : "?apk=1");
+            }
+            webView.loadUrl(startUrl);
         }
     }
 

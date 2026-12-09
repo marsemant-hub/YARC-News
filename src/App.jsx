@@ -7,6 +7,9 @@ import {
   Moon,
   X,
   Sparkles,
+  Newspaper,
+  Trophy,
+  BookOpen,
 } from 'lucide-react';
 import BriefingView from './components/BriefingView.jsx';
 import TopThreeHeadlines from './components/TopThreeHeadlines.jsx';
@@ -16,7 +19,7 @@ import LeaderboardView from './components/LeaderboardView.jsx';
 import OpenSourcePapersView from './components/OpenSourcePapersView.jsx';
 import ArticleReaderModal from './components/ArticleReaderModal.jsx';
 import SettingsModal from './components/SettingsModal.jsx';
-import { apiFetch, formatClockTime, formatCountdown, isCloudMode } from './utils.js';
+import { apiFetch, formatClockTime, formatCountdown, isApkMode, isCloudMode } from './utils.js';
 
 const TOP_NAV = [
   { id: 'briefing', label: '今日简报' },
@@ -24,6 +27,12 @@ const TOP_NAV = [
   { id: 'leaderboard', label: '大模型排行' },
   { id: 'opensource', label: '开源与论文' },
   { id: 'bookmarks', label: '收藏' },
+];
+
+const APK_BOTTOM_NAV = [
+  { id: 'briefing', label: '今日简报', icon: Newspaper },
+  { id: 'leaderboard', label: '排行榜', icon: Trophy },
+  { id: 'opensource', label: '开源论文', icon: BookOpen },
 ];
 
 const TRACK_TABS = [
@@ -37,10 +46,11 @@ const TRACK_TABS = [
 ];
 
 export default function App() {
+  const pureMode = isApkMode();
   const [darkMode, setDarkMode] = useState(() => {
     const saved = localStorage.getItem('yarc-theme');
     if (saved) return saved === 'dark';
-    return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+    return pureMode ? true : window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
   });
 
   // Default landing page: 今日简报 (Briefing FIRST!)
@@ -86,6 +96,39 @@ export default function App() {
     document.documentElement.classList.toggle('dark', darkMode);
     localStorage.setItem('yarc-theme', darkMode ? 'dark' : 'light');
   }, [darkMode]);
+
+  // Smooth Android hardware Back button handling for Reader drawer
+  useEffect(() => {
+    const onPopState = () => {
+      if (readerArticle) {
+        setReaderArticle(null);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [readerArticle]);
+
+  const openReader = useCallback((item) => {
+    if (pureMode && window.location.hash !== '#reader') {
+      try {
+        window.history.pushState({ reader: true }, '', `${window.location.pathname}${window.location.search}#reader`);
+      } catch {
+        // ignore
+      }
+    }
+    setReaderArticle(item);
+  }, [pureMode]);
+
+  const closeReader = useCallback(() => {
+    setReaderArticle(null);
+    if (pureMode && window.location.hash === '#reader') {
+      try {
+        window.history.back();
+      } catch {
+        // ignore
+      }
+    }
+  }, [pureMode]);
 
   useEffect(() => {
     clearTimeout(searchTimerRef.current);
@@ -337,8 +380,27 @@ export default function App() {
     : `上次更新 ${formatClockTime(stats?.sources?.lastSyncAt)} · ${formatCountdown(syncState.nextSyncAt) || '后台自动更新中'}`;
 
   return (
-    <div className="min-h-screen bg-[#fafbfc] text-slate-900 dark:bg-[#0b0f17] dark:text-slate-100">
-      {/* Single Clean Top Navigation Bar */}
+    <div className={`min-h-screen bg-[#fafbfc] text-slate-900 dark:bg-[#0b0f17] dark:text-slate-100 ${pureMode ? 'pb-16' : ''}`}>
+      {/* Header: Ultra-clean minimal reading header in APK mode, full clean nav on desktop */}
+      {pureMode ? (
+        <header className="sticky top-0 z-30 border-b border-slate-200/70 bg-[#fafbfc]/95 backdrop-blur-md dark:border-slate-800/80 dark:bg-[#0b0f17]/95">
+          <div className="mx-auto flex h-12 max-w-[760px] items-center justify-between px-4">
+            <div className="flex items-center gap-2">
+              <span className="h-2 w-2 rounded-full bg-sky-500" />
+              <span className="text-[15px] font-bold tracking-tight text-slate-900 dark:text-white">
+                YARC News
+              </span>
+            </div>
+            <button
+              onClick={() => setDarkMode((d) => !d)}
+              className="rounded-lg p-1.5 text-slate-400 transition hover:text-slate-700 dark:hover:text-slate-200"
+              aria-label="切换深浅色"
+            >
+              {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+          </div>
+        </header>
+      ) : (
       <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-[#fafbfc]/90 backdrop-blur-md dark:border-slate-800/80 dark:bg-[#0b0f17]/90">
         <div className="mx-auto flex h-14 max-w-[1160px] items-center justify-between gap-4 px-5">
           {/* Left: Minimal Wordmark + 4 Top-Level Tabs */}
@@ -454,6 +516,7 @@ export default function App() {
           ))}
         </div>
       </header>
+      )}
 
       {/* Main Centered Editorial Container */}
       <main className="mx-auto max-w-[1160px] px-5 py-7">
@@ -474,9 +537,10 @@ export default function App() {
         {activeTab === 'briefing' && (
           <BriefingView
             openMode={openMode}
+            pureMode={pureMode}
             llmEnabled={llmEnabled}
             refreshSignal={briefingRefreshTick}
-            onOpenReader={(item) => setReaderArticle(item)}
+            onOpenReader={openReader}
             onOpenArticle={(item) => handleToggleRead(item.id, true)}
             onOpenFeed={() => setActiveTab('news')}
             onOpenLeaderboard={() => setActiveTab('leaderboard')}
@@ -656,11 +720,16 @@ export default function App() {
         {/* TAB 2: 大模型排行 */}
         {activeTab === 'leaderboard' && (
           <LeaderboardView
-            onJumpToEntityNews={(ent) => {
-              setEntity(ent);
-              setTopic('all');
-              setActiveTab('news');
-            }}
+            pureMode={pureMode}
+            onJumpToEntityNews={
+              pureMode
+                ? undefined
+                : (ent) => {
+                    setEntity(ent);
+                    setTopic('all');
+                    setActiveTab('news');
+                  }
+            }
           />
         )}
 
@@ -669,7 +738,7 @@ export default function App() {
           <OpenSourcePapersView
             githubTrending={cockpit?.githubTrending || []}
             openMode={openMode}
-            onOpenReader={(item) => setReaderArticle(item)}
+            onOpenReader={openReader}
             onOpenArticle={(item) => handleToggleRead(item.id, true)}
           />
         )}
@@ -706,12 +775,42 @@ export default function App() {
         )}
       </main>
 
+      {/* Clean 3-Tab Bottom Bar in Pure Android APK Reading Mode */}
+      {pureMode && (
+        <nav className="fixed right-0 bottom-0 left-0 z-30 border-t border-slate-200/80 bg-[#fafbfc]/95 backdrop-blur-md dark:border-slate-800/90 dark:bg-[#0b0f17]/95">
+          <div className="mx-auto flex h-14 max-w-[760px] items-center justify-around px-2">
+            {APK_BOTTOM_NAV.map((item) => {
+              const Icon = item.icon;
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => {
+                    setActiveTab(item.id);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className={`flex flex-col items-center justify-center gap-0.5 px-4 py-1 text-[11px] font-medium transition ${
+                    active
+                      ? 'text-sky-600 dark:text-sky-400'
+                      : 'text-slate-400 dark:text-slate-500'
+                  }`}
+                >
+                  <Icon className="h-4.5 w-4.5" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
+
       {/* Slide-over Bilingual / Pure Chinese Reader */}
       <ArticleReaderModal
         article={readerArticle}
         defaultMode={showEnSubtitle ? 'bilingual' : 'zh'}
+        pureMode={pureMode}
         llmEnabled={llmEnabled}
-        onClose={() => setReaderArticle(null)}
+        onClose={closeReader}
         onBlockDomain={handleBlockDomain}
         onToggleBookmark={handleToggleBookmark}
         onAiSummary={handleAiSummaryArticle}

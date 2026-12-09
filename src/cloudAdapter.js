@@ -10,6 +10,17 @@ const LS_BRIEFING = 'yarc-cloud-llm-briefing-v1';
 
 const staticCache = new Map();
 
+export function isApkMode() {
+  if (typeof window === 'undefined') return false;
+  if (/YARC-Android-APK/i.test(navigator.userAgent || '')) return true;
+  try {
+    const sp = new URLSearchParams(window.location.search);
+    return sp.get('apk') === '1' || sp.get('pure') === '1';
+  } catch {
+    return false;
+  }
+}
+
 export function isCloudMode() {
   if (typeof window === 'undefined') return false;
   if (import.meta.env.VITE_FORCE_CLOUD === '1') return true;

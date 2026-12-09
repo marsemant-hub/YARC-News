@@ -20,6 +20,7 @@ import {
 
 export default function BriefingView({
   openMode = 'reader',
+  pureMode = false,
   llmEnabled = false,
   onOpenReader,
   onOpenArticle,
@@ -135,58 +136,60 @@ export default function BriefingView({
             <span>更新于 {formatClockTime(briefing.generatedAt)}</span>
           </div>
 
-          <div className="flex items-center gap-3">
-            {/* Time window toggle */}
-            <div className="flex items-center gap-1.5">
-              {[24, 48].map((h) => (
-                <button
-                  key={h}
-                  onClick={() => setWindowHours(h)}
-                  className={`transition ${
-                    windowHours === h
-                      ? 'font-semibold text-slate-900 dark:text-white'
-                      : 'hover:text-slate-600 dark:hover:text-slate-300'
-                  }`}
-                >
-                  近{h}h
-                </button>
-              ))}
+          {!pureMode && (
+            <div className="flex items-center gap-3">
+              {/* Time window toggle */}
+              <div className="flex items-center gap-1.5">
+                {[24, 48].map((h) => (
+                  <button
+                    key={h}
+                    onClick={() => setWindowHours(h)}
+                    className={`transition ${
+                      windowHours === h
+                        ? 'font-semibold text-slate-900 dark:text-white'
+                        : 'hover:text-slate-600 dark:hover:text-slate-300'
+                    }`}
+                  >
+                    近{h}h
+                  </button>
+                ))}
+              </div>
+
+              <span className="text-slate-300 dark:text-slate-700">|</span>
+
+              <button
+                onClick={handleCopy}
+                className="inline-flex items-center gap-1 transition hover:text-slate-800 dark:hover:text-slate-200"
+                title="复制纯文本简报，方便粘贴到微信/飞书/笔记"
+              >
+                {copied ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-emerald-500" />
+                    <span className="text-emerald-600 dark:text-emerald-400">已复制</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" />
+                    <span>复制简报</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                onClick={handleGenerateLlm}
+                disabled={generatingLlm}
+                className="inline-flex items-center gap-1 font-medium text-sky-600 transition hover:text-sky-500 disabled:opacity-50 dark:text-sky-400"
+                title={llmEnabled ? '用大模型重新提炼深度主编综述' : '配置大模型 API 可解锁 AI 深度点评'}
+              >
+                {generatingLlm ? (
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="h-3.5 w-3.5" />
+                )}
+                <span>{generatingLlm ? '撰写中…' : 'AI 综述'}</span>
+              </button>
             </div>
-
-            <span className="text-slate-300 dark:text-slate-700">|</span>
-
-            <button
-              onClick={handleCopy}
-              className="inline-flex items-center gap-1 transition hover:text-slate-800 dark:hover:text-slate-200"
-              title="复制纯文本简报，方便粘贴到微信/飞书/笔记"
-            >
-              {copied ? (
-                <>
-                  <Check className="h-3.5 w-3.5 text-emerald-500" />
-                  <span className="text-emerald-600 dark:text-emerald-400">已复制</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3.5 w-3.5" />
-                  <span>复制简报</span>
-                </>
-              )}
-            </button>
-
-            <button
-              onClick={handleGenerateLlm}
-              disabled={generatingLlm}
-              className="inline-flex items-center gap-1 font-medium text-sky-600 transition hover:text-sky-500 disabled:opacity-50 dark:text-sky-400"
-              title={llmEnabled ? '用大模型重新提炼深度主编综述' : '配置大模型 API 可解锁 AI 深度点评'}
-            >
-              {generatingLlm ? (
-                <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Sparkles className="h-3.5 w-3.5" />
-              )}
-              <span>{generatingLlm ? '撰写中…' : 'AI 综述'}</span>
-            </button>
-          </div>
+          )}
         </div>
 
         <h1 className="mt-2.5 text-2xl font-bold tracking-tight text-slate-900 sm:text-[28px] dark:text-white">
@@ -391,29 +394,36 @@ export default function BriefingView({
       </div>
 
       {/* Clean Footer Transition */}
-      <footer className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 pt-6 pb-8 text-xs text-slate-400 dark:border-slate-800">
-        <div>
-          {!llmEnabled ? (
-            <button
-              onClick={onOpenLlmSettings}
-              className="inline-flex items-center gap-1.5 text-slate-500 transition hover:text-sky-600 dark:text-slate-400 dark:hover:text-sky-400"
-            >
-              <Settings className="h-3.5 w-3.5" />
-              配置大模型 API（DeepSeek / Gemini / OpenAI），自动附加 AI 深度趋势点评
-            </button>
-          ) : (
-            <span>已读完本期全部核心简讯</span>
-          )}
-        </div>
+      {!pureMode && (
+        <footer className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 pt-6 pb-8 text-xs text-slate-400 dark:border-slate-800">
+          <div>
+            {!llmEnabled ? (
+              <button
+                onClick={onOpenLlmSettings}
+                className="inline-flex items-center gap-1.5 text-slate-500 transition hover:text-sky-600 dark:text-slate-400 dark:hover:text-sky-400"
+              >
+                <Settings className="h-3.5 w-3.5" />
+                配置大模型 API（Claude / DeepSeek / Gemini），自动附加 AI 深度趋势点评
+              </button>
+            ) : (
+              <span>已读完本期全部核心简讯</span>
+            )}
+          </div>
 
-        <button
-          onClick={onOpenFeed}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 font-medium text-white transition hover:bg-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
-        >
-          查看全部原始快讯流
-          <ArrowRight className="h-3.5 w-3.5" />
-        </button>
-      </footer>
+          <button
+            onClick={onOpenFeed}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 font-medium text-white transition hover:bg-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700"
+          >
+            查看全部原始快讯流
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+        </footer>
+      )}
+      {pureMode && (
+        <footer className="mt-4 pb-8 text-center text-xs text-slate-400 dark:text-slate-600">
+          已读完本期全球 AI 简报 · 下拉可刷新最新内容
+        </footer>
+      )}
     </article>
   );
 }

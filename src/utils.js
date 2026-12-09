@@ -77,9 +77,9 @@ export function getGoogleTranslateUrl(url) {
   return `https://translate.google.com/translate?sl=auto&tl=zh-CN&u=${encodeURIComponent(url)}`;
 }
 
-import { handleCloudApi, isCloudMode } from './cloudAdapter.js';
+import { handleCloudApi, isApkMode, isCloudMode } from './cloudAdapter.js';
 
-export { isCloudMode };
+export { isApkMode, isCloudMode };
 
 export async function apiFetch(path, options = {}) {
   if (isCloudMode()) {

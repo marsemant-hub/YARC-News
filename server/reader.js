@@ -411,7 +411,7 @@ async function translateBlocksInParallel(blocks, settings) {
       const current = idx++;
       const block = results[current];
       try {
-        const zh = await translateText(block.text, settings);
+        const zh = await translateText(block.text, settings, { preferFree: true });
         block.textZh = zh || '';
       } catch {
         block.textZh = '';

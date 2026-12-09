@@ -15,12 +15,14 @@ import {
   Zap,
   ChevronDown,
   ChevronUp,
+  ChevronLeft,
 } from 'lucide-react';
 import { apiFetch, CATEGORY_META, formatRelativeTime, getGoogleTranslateUrl } from '../utils.js';
 
 export default function ArticleReaderModal({
   article,
   defaultMode = 'bilingual',
+  pureMode = false,
   llmEnabled,
   onClose,
   onBlockDomain,
@@ -89,6 +91,26 @@ export default function ArticleReaderModal({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Sticky Reader Toolbar */}
+        {pureMode ? (
+          <div className="flex items-center justify-between border-b border-slate-200/80 px-4 py-3 dark:border-slate-800">
+            <button
+              onClick={onClose}
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-sm font-medium text-slate-700 transition hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              <ChevronLeft className="h-4.5 w-4.5" />
+              返回简报
+            </button>
+            <a
+              href={article.url}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-slate-600 dark:hover:text-slate-300"
+            >
+              原站
+              <ExternalLink className="h-3 w-3" />
+            </a>
+          </div>
+        ) : (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
           <div className="flex items-center gap-2">
             <BookOpen className="h-4 w-4 text-sky-500" />
@@ -172,6 +194,7 @@ export default function ArticleReaderModal({
             </button>
           </div>
         </div>
+        )}
 
         {/* Scrollable Reader Content */}
         <div className="flex-1 overflow-y-auto px-6 py-6 sm:px-9">
@@ -270,7 +293,7 @@ export default function ArticleReaderModal({
                         </p>
                       </div>
 
-                      {!llmEnabled && (
+                      {!llmEnabled && !pureMode && (
                         <div className="flex justify-end border-t border-slate-100 pt-2 dark:border-slate-800/80">
                           <button
                             onClick={onOpenLlmSettings}
@@ -492,32 +515,34 @@ export default function ArticleReaderModal({
               )}
 
               {/* Bottom footer link */}
-              <div className="mt-8 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-5 text-xs text-slate-400 dark:border-slate-800">
-                <span>
-                  提取方式：{reader?.sourceMethod === 'jina' ? '深度正文解析引擎' : reader?.sourceMethod === 'direct' ? '网页正文直取' : '摘要模式'}
-                  {reader?.cached ? '（已命中本地中文缓存）' : ''}
-                </span>
-                <div className="flex items-center gap-3">
-                  {article.lang === 'en' && (
+              {!pureMode && (
+                <div className="mt-8 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-5 text-xs text-slate-400 dark:border-slate-800">
+                  <span>
+                    提取方式：{reader?.sourceMethod === 'jina' ? '深度正文解析引擎' : reader?.sourceMethod === 'direct' ? '网页正文直取' : '摘要模式'}
+                    {reader?.cached ? '（已命中本地中文缓存）' : ''}
+                  </span>
+                  <div className="flex items-center gap-3">
+                    {article.lang === 'en' && (
+                      <a
+                        href={gTranslateUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-sky-600 hover:underline dark:text-sky-400"
+                      >
+                        在 Google 整页翻译中查看完整排版 →
+                      </a>
+                    )}
                     <a
-                      href={gTranslateUrl}
+                      href={article.url}
                       target="_blank"
                       rel="noreferrer"
-                      className="text-sky-600 hover:underline dark:text-sky-400"
+                      className="hover:text-slate-600 hover:underline dark:hover:text-slate-300"
                     >
-                      在 Google 整页翻译中查看完整排版 →
+                      访问原网站
                     </a>
-                  )}
-                  <a
-                    href={article.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="hover:text-slate-600 hover:underline dark:hover:text-slate-300"
-                  >
-                    访问原网站
-                  </a>
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           ) : null}
         </div>

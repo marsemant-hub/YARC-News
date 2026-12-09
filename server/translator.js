@@ -153,7 +153,7 @@ async function translateViaLlm(text, settings) {
   return postprocessChinese(result, []);
 }
 
-export async function translateText(text, settingsOverride = null) {
+export async function translateText(text, settingsOverride = null, { preferFree = false } = {}) {
   const clean = (text || '').trim();
   if (!clean) return '';
   if (isMostlyChinese(clean)) return postprocessChinese(clean, []);
@@ -165,8 +165,8 @@ export async function translateText(text, settingsOverride = null) {
 
   let result = '';
 
-  // 1. If user configured an LLM API key, use LLM for natural, human-editor-quality Chinese translation
-  if (hasUsableLlmConfig(settings)) {
+  // 1. If user configured an LLM API key and not bulk-free mode, use LLM (e.g. Claude Opus 5.5) for idiomatic Chinese
+  if (!preferFree && hasUsableLlmConfig(settings)) {
     try {
       result = await translateViaLlm(clean, settings);
     } catch {
@@ -220,10 +220,10 @@ export async function translateUntranslatedBatch(limit = 40, onProgress = () => 
       const row = queue.shift();
       if (!row) break;
       try {
-        const titleZh = await translateText(row.title, settings);
+        const titleZh = await translateText(row.title, settings, { preferFree: true });
         let summaryZh = row.summary_zh || '';
         if (titleZh && row.summary && !summaryZh && row.summary.length <= 420) {
-          summaryZh = await translateText(row.summary, settings);
+          summaryZh = await translateText(row.summary, settings, { preferFree: true });
         }
         if (titleZh) {
           updateArticleTranslation(row.id, { titleZh, summaryZh });

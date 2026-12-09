@@ -1,0 +1,18 @@
+{
+  "name": "YARC News — 全球 AI 讯息简报",
+  "short_name": "YARC News",
+  "description": "每30分钟自动更新的全球 AI 实时简报、大模型排行榜与中文深度解读",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0b0f17",
+  "theme_color": "#0b0f17",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

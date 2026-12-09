@@ -1,0 +1,43 @@
+plugins {
+    id 'com.android.application'
+}
+
+def yarcAppUrl = project.hasProperty('YARC_URL') ? project.property('YARC_URL') : 'https://example.github.io/YARC-News/'
+
+android {
+    namespace 'com.yarc.news'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.yarc.news"
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName "1.0.0"
+        buildConfigField "String", "YARC_URL", "\"${yarcAppUrl}\""
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    buildTypes {
+        debug {
+            minifyEnabled false
+        }
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
+}

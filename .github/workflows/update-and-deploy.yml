@@ -1,0 +1,73 @@
+name: Update AI Briefing & Deploy Cloud Web
+
+on:
+  schedule:
+    # Auto-refresh every 30 minutes, 24/7
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-deploy
+  cancel-in-progress: true
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Restore SQLite translation & article cache
+        uses: actions/cache@v4
+        with:
+          path: data
+          key: yarc-db-${{ github.run_id }}
+          restore-keys: |
+            yarc-db-
+
+      - name: Install dependencies
+        run: npm ci || npm install
+
+      - name: Build React web frontend
+        env:
+          VITE_FORCE_CLOUD: '1'
+          VITE_WORKER_URL: ${{ vars.WORKER_URL || secrets.WORKER_URL || '' }}
+        run: npm run build
+
+      - name: Fetch global AI feeds, translate, build Briefing & LLM Leaderboard snapshot
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY || '' }}
+          LLM_BASE_URL: ${{ vars.LLM_BASE_URL || secrets.LLM_BASE_URL || 'https://api.anthropic.com/v1' }}
+          LLM_MODEL: ${{ vars.LLM_MODEL || secrets.LLM_MODEL || 'claude-opus-5.5' }}
+          LLM_PROVIDER_FORMAT: ${{ vars.LLM_PROVIDER_FORMAT || 'auto' }}
+          WORKER_URL: ${{ vars.WORKER_URL || secrets.WORKER_URL || '' }}
+        run: npm run snapshot
+
+      - name: Setup GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

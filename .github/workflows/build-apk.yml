@@ -1,0 +1,55 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      app_url:
+        description: '云端网址（留空则自动使用当前仓库的 GitHub Pages 地址）'
+        required: false
+        default: ''
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Resolve cloud web URL
+        id: resolve_url
+        shell: bash
+        run: |
+          if [ -n "${{ github.event.inputs.app_url }}" ]; then
+            echo "url=${{ github.event.inputs.app_url }}" >> "$GITHUB_OUTPUT"
+          elif [ -n "${{ vars.APP_URL }}" ]; then
+            echo "url=${{ vars.APP_URL }}" >> "$GITHUB_OUTPUT"
+          else
+            OWNER_LOWER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+            REPO_NAME="${{ github.event.repository.name }}"
+            echo "url=https://${OWNER_LOWER}.github.io/${REPO_NAME}/" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Compile YARC-News Android APK
+        working-directory: android-app
+        run: |
+          echo "Building APK pointing to: ${{ steps.resolve_url.outputs.url }}"
+          gradle assembleRelease -PYARC_URL="${{ steps.resolve_url.outputs.url }}"
+          cp app/build/outputs/apk/release/app-release.apk ../YARC-News.apk
+
+      - name: Upload YARC-News.apk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: YARC-News-Android-APK
+          path: YARC-News.apk
+          retention-days: 30

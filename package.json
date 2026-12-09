@@ -1,0 +1,27 @@
+{
+  "name": "yarc-news",
+  "version": "1.0.0",
+  "description": "YARC-News — Global AI Intelligence & News Radar with automatic background updates",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "snapshot": "node scripts/build-static-snapshot.js",
+    "snapshot:fast": "node scripts/build-static-snapshot.js --skip-sync",
+    "server": "node server/index.js",
+    "start": "node server/index.js"
+  },
+  "dependencies": {
+    "fast-xml-parser": "^5.0.8",
+    "lucide-react": "^0.475.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "undici": "^7.3.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.9",
+    "@vitejs/plugin-react": "^4.3.4",
+    "tailwindcss": "^4.0.9",
+    "vite": "^6.2.0"
+  }
+}

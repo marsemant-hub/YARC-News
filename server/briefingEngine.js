@@ -1,4 +1,5 @@
 import {
+  getArticleById,
   getDb,
   getLatestBriefing,
   getSettings,
@@ -375,6 +376,25 @@ export async function buildStructuredBriefing({ windowHours = 24, ensureTranslat
   const edition = getEditionLabel(nowDate);
   const llmBriefing = getLatestBriefing();
 
+  // Guarantee EVERY article ID referenced by llmBriefing ([#id:...]) is present in referencePool
+  const refMap = new Map();
+  for (const item of ranked.slice(0, 35)) {
+    refMap.set(item.id, toBriefingEntry(item, item.entities?.[0] || item.sourceName));
+  }
+  if (llmBriefing?.content) {
+    const idRegex = /\[#id:([^\]]+)\]/g;
+    let m;
+    while ((m = idRegex.exec(llmBriefing.content)) !== null) {
+      const refId = m[1].trim();
+      if (refId && !refMap.has(refId)) {
+        const found = getArticleById(refId);
+        if (found) {
+          refMap.set(refId, toBriefingEntry(found, found.entities?.[0] || found.sourceName));
+        }
+      }
+    }
+  }
+
   const briefing = {
     title: '全球 AI 讯息简报',
     dateText,
@@ -387,7 +407,7 @@ export async function buildStructuredBriefing({ windowHours = 24, ensureTranslat
     topEntities,
     overview,
     sections,
-    referencePool: ranked.slice(0, 35).map((item) => toBriefingEntry(item, item.entities?.[0] || item.sourceName)),
+    referencePool: Array.from(refMap.values()),
     openSourceHighlights: ghList,
     modelSnapshot,
     llmBriefing,

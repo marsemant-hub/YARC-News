@@ -24,6 +24,7 @@ export default function ArticleReaderModal({
   article,
   defaultMode = 'bilingual',
   pureMode = false,
+  safeTop = false,
   llmEnabled,
   onClose,
   onBlockDomain,
@@ -88,7 +89,7 @@ export default function ArticleReaderModal({
       onClick={onClose}
     >
       <div
-        className="flex h-full w-full max-w-3xl flex-col bg-white shadow-2xl dark:bg-[#0f1522]"
+        className={`flex h-full w-full max-w-3xl flex-col bg-white shadow-2xl dark:bg-[#0f1522] ${safeTop ? 'pt-10' : ''}`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Sticky Reader Toolbar */}

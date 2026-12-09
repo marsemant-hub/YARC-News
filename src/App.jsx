@@ -51,6 +51,13 @@ const TRACK_TABS = [
 
 export default function App() {
   const pureMode = isApkMode();
+  const isRealAndroidApk =
+    typeof navigator !== 'undefined' && /YARC-Android-APK/i.test(navigator.userAgent || '');
+  const hasNativeInsets =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('native_insets') === '1';
+  // Web-side solid status-bar shield guarantees older APK installs also never collide with Android 15 status bar
+  const needsWebStatusBarShield = isRealAndroidApk && !hasNativeInsets;
   const [darkMode, setDarkMode] = useState(() => {
     const saved = localStorage.getItem('yarc-theme');
     if (saved) return saved === 'dark';
@@ -470,6 +477,14 @@ export default function App() {
 
   return (
     <div className={`min-h-screen bg-[#fafbfc] text-slate-900 dark:bg-[#0b0f17] dark:text-slate-100 ${pureMode ? 'pb-16' : ''}`}>
+      {/* Solid Status-Bar Safe Shield for Android APKs without native insets */}
+      {needsWebStatusBarShield && (
+        <div
+          aria-hidden="true"
+          className="fixed top-0 right-0 left-0 z-40 h-10 bg-[#fafbfc] dark:bg-[#0b0f17]"
+        />
+      )}
+
       {/* Header: Completely omitted in APK pure reading mode for maximum screen space */}
       {!pureMode && (
       <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-[#fafbfc]/90 backdrop-blur-md dark:border-slate-800/80 dark:bg-[#0b0f17]/90">
@@ -590,7 +605,15 @@ export default function App() {
       )}
 
       {/* Main Centered Editorial Container */}
-      <main className={`mx-auto max-w-[1160px] ${pureMode ? 'px-4 pt-5 pb-4' : 'px-5 py-7'}`}>
+      <main
+        className={`mx-auto max-w-[1160px] ${
+          pureMode
+            ? needsWebStatusBarShield
+              ? 'px-4 pt-12 pb-4'
+              : 'px-4 pt-4 pb-4'
+            : 'px-5 py-7'
+        }`}
+      >
         {/* Quiet New-Articles Pill */}
         {newIncomingCount > 0 && activeTab === 'news' && (
           <div className="mb-6 flex justify-center">
@@ -887,6 +910,7 @@ export default function App() {
         article={readerArticle}
         defaultMode={showEnSubtitle ? 'bilingual' : 'zh'}
         pureMode={pureMode}
+        safeTop={needsWebStatusBarShield}
         llmEnabled={llmEnabled}
         onClose={closeReader}
         onBlockDomain={handleBlockDomain}
@@ -906,6 +930,7 @@ export default function App() {
       <RepoReaderModal
         repo={readerRepo}
         pureMode={pureMode}
+        safeTop={needsWebStatusBarShield}
         onClose={closeRepo}
       />
 
@@ -913,6 +938,7 @@ export default function App() {
       <InAppBrowserModal
         url={browserTarget?.url || ''}
         title={browserTarget?.title || ''}
+        safeTop={needsWebStatusBarShield}
         onClose={closeInAppBrowser}
       />
 

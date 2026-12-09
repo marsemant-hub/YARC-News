@@ -11,7 +11,7 @@ import {
 import { apiFetch, formatStarCount } from '../utils.js';
 import MarkdownBlock from './MarkdownBlock.jsx';
 
-export default function RepoReaderModal({ repo, pureMode = false, onClose }) {
+export default function RepoReaderModal({ repo, pureMode = false, safeTop = false, onClose }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -58,7 +58,7 @@ export default function RepoReaderModal({ repo, pureMode = false, onClose }) {
       onClick={onClose}
     >
       <div
-        className="flex h-full w-full max-w-3xl flex-col bg-white shadow-2xl dark:bg-[#0f1522]"
+        className={`flex h-full w-full max-w-3xl flex-col bg-white shadow-2xl dark:bg-[#0f1522] ${safeTop ? 'pt-10' : ''}`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Bar */}

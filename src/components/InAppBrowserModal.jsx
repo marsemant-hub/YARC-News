@@ -53,7 +53,7 @@ function shouldPreferSmartReader(rawUrl = '') {
   return IFRAME_BLOCKED_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
 }
 
-export default function InAppBrowserModal({ url, title = '', onClose }) {
+export default function InAppBrowserModal({ url, title = '', safeTop = false, onClose }) {
   const [viewMode, setViewMode] = useState('reader'); // 'reader' | 'iframe'
   const [iframeLoading, setIframeLoading] = useState(false);
 
@@ -118,7 +118,7 @@ export default function InAppBrowserModal({ url, title = '', onClose }) {
       onClick={onClose}
     >
       <div
-        className="relative flex h-full w-full max-w-4xl flex-col bg-white shadow-2xl dark:bg-[#0b0f17]"
+        className={`relative flex h-full w-full max-w-4xl flex-col bg-white shadow-2xl dark:bg-[#0b0f17] ${safeTop ? 'pt-10' : ''}`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Body: Clean Full-Height View (no top browser toolbar) */}

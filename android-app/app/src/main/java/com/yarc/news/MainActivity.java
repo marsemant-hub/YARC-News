@@ -62,6 +62,9 @@ public class MainActivity extends AppCompatActivity {
         if (!startUrl.contains("apk=1")) {
             startUrl += (startUrl.contains("?") ? "&apk=1" : "?apk=1");
         }
+        if (!startUrl.contains("native_insets=1")) {
+            startUrl += "&native_insets=1";
+        }
         try {
             Uri baseUri = Uri.parse(startUrl);
             appHost = baseUri.getHost() != null ? baseUri.getHost().toLowerCase() : "";
@@ -127,11 +130,14 @@ public class MainActivity extends AppCompatActivity {
 
         setContentView(root);
 
-        // Reserve exact system status bar / camera cutout / bottom gesture bar insets (Android 15+ edge-to-edge safe!)
+        // Apply guaranteed status bar height immediately, then refine with exact WindowInsets (Android 15+ edge-to-edge safe!)
+        int fallbackTop = getStatusBarHeightFallback();
+        root.setPadding(0, fallbackTop, 0, 0);
         ViewCompat.setOnApplyWindowInsetsListener(root, (v, windowInsets) -> {
             Insets bars = windowInsets.getInsets(
                     WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
-            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            int safeTop = Math.max(bars.top, fallbackTop);
+            v.setPadding(bars.left, safeTop, bars.right, bars.bottom);
             return WindowInsetsCompat.CONSUMED;
         });
         ViewCompat.requestApplyInsets(root);
@@ -283,6 +289,14 @@ public class MainActivity extends AppCompatActivity {
         public void open(String url, String title) {
             openBuiltInBrowser(url, title);
         }
+    }
+
+    private int getStatusBarHeightFallback() {
+        int resId = getResources().getIdentifier("status_bar_height", "dimen", "android");
+        if (resId > 0) {
+            return getResources().getDimensionPixelSize(resId);
+        }
+        return dp(28);
     }
 
     private int dp(int value) {

@@ -9,6 +9,77 @@ const LS_BLOCKED = 'yarc-cloud-blocked-v1';
 const LS_BRIEFING = 'yarc-cloud-llm-briefing-v1';
 
 const staticCache = new Map();
+const liveArticlesById = new Map();
+let liveFeedCache = { ts: 0, items: [] };
+const LIVE_FEED_CLIENT_TTL_MS = 90_000;
+
+async function fetchLiveWorkerFeed(workerUrl, forceRefresh = false) {
+  const cleanUrl = String(workerUrl || '').replace(/\/+$/, '');
+  if (!cleanUrl) return [];
+  if (!forceRefresh && Date.now() - liveFeedCache.ts < LIVE_FEED_CLIENT_TTL_MS && liveFeedCache.items.length > 0) {
+    return liveFeedCache.items;
+  }
+  try {
+    const res = await fetch(`${cleanUrl}/live-feed${forceRefresh ? '?refresh=1' : ''}`, {
+      cache: forceRefresh ? 'no-store' : 'default',
+    });
+    if (!res.ok) return liveFeedCache.items || [];
+    const data = await res.json();
+    const items = Array.isArray(data?.items) ? data.items : [];
+    liveFeedCache = { ts: Date.now(), items };
+    for (const it of items) {
+      if (it?.id) liveArticlesById.set(it.id, it);
+    }
+    return items;
+  } catch {
+    return liveFeedCache.items || [];
+  }
+}
+
+function mergeLiveAndStaticArticles(liveItems = [], staticItems = []) {
+  if (!liveItems.length) return staticItems;
+  const seenUrls = new Set();
+  const seenTitles = new Set();
+  const merged = [];
+
+  const normUrl = (u = '') => String(u).replace(/[?#].*$/, '').toLowerCase();
+  const normTitle = (t = '') => String(t).toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]+/g, '').slice(0, 50);
+
+  // Prefer static items that already have pre-cached full readers when identical URL exists,
+  // while surfacing all brand-new live items right at the top!
+  const staticByUrl = new Map();
+  for (const s of staticItems) {
+    if (s?.url) staticByUrl.set(normUrl(s.url), s);
+  }
+
+  for (const live of liveItems) {
+    const nu = normUrl(live.url);
+    const nt = normTitle(live.titleZh || live.title);
+    if (staticByUrl.has(nu)) {
+      const existing = staticByUrl.get(nu);
+      if (!seenUrls.has(nu)) {
+        seenUrls.add(nu);
+        if (nt) seenTitles.add(nt);
+        merged.push(existing);
+      }
+      continue;
+    }
+    if (seenUrls.has(nu) || (nt && seenTitles.has(nt))) continue;
+    seenUrls.add(nu);
+    if (nt) seenTitles.add(nt);
+    merged.push(live);
+  }
+
+  for (const s of staticItems) {
+    const nu = normUrl(s.url);
+    const nt = normTitle(s.titleZh || s.title);
+    if (seenUrls.has(nu) || (nt && seenTitles.has(nt))) continue;
+    seenUrls.add(nu);
+    if (nt) seenTitles.add(nt);
+    merged.push(s);
+  }
+  return merged;
+}
 
 export function isApkMode() {
   if (typeof window === 'undefined') return false;
@@ -177,9 +248,17 @@ export async function handleCloudApi(path, options = {}) {
     };
   }
 
-  // Articles query (client-side filtering on the 320-article cloud snapshot)
+  // Articles query (merges 3-min live Cloudflare Worker feed ON TOP of static cloud snapshot!)
   if (method === 'GET' && pathname === '/api/articles') {
-    const raw = await fetchStaticJson('articles.json');
+    const [raw, boot] = await Promise.all([
+      fetchStaticJson('articles.json'),
+      fetchStaticJson('bootstrap.json').catch(() => ({ settings: {} })),
+    ]);
+    const settings = getMergedCloudSettings(boot.settings);
+    const workerUrl = (settings.worker_url || '').replace(/\/+$/, '');
+    const liveItems = workerUrl ? await fetchLiveWorkerFeed(workerUrl, false) : [];
+    const combinedRaw = mergeLiveAndStaticArticles(liveItems, raw.items || []);
+
     const bookmarks = getBookmarkSet();
     const readSet = getReadSet();
     const blocked = getBlockedDomains();
@@ -206,7 +285,7 @@ export async function handleCloudApi(path, options = {}) {
         ? now - 7 * 86_400_000
         : 0;
 
-    let items = (raw.items || []).map((a) => decorateArticle(a, bookmarks, readSet));
+    let items = combinedRaw.map((a) => decorateArticle(a, bookmarks, readSet));
     items = items.filter((a) => {
       if (!onlyBookmarked && a.domain && blocked.some((d) => a.domain === d || a.domain.endsWith(`.${d}`))) {
         return false;
@@ -324,14 +403,20 @@ export async function handleCloudApi(path, options = {}) {
     };
   }
 
-  // Manual Refresh -> bust static cache and fetch freshest 30-min cloud snapshot!
+  // Manual Refresh -> bust static + live worker cache for instant freshest feed!
   if (method === 'POST' && (pathname === '/api/sync' || pathname === '/api/leaderboard/sync')) {
     staticCache.clear();
-    await fetchStaticJson('bootstrap.json', true);
-    await fetchStaticJson('briefing-24.json', true);
-    await fetchStaticJson('cockpit.json', true);
-    await fetchStaticJson('articles.json', true);
-    await fetchStaticJson('leaderboard.json', true);
+    liveFeedCache = { ts: 0, items: [] };
+    const boot = await fetchStaticJson('bootstrap.json', true);
+    const settings = getMergedCloudSettings(boot.settings);
+    const workerUrl = (settings.worker_url || '').replace(/\/+$/, '');
+    await Promise.allSettled([
+      fetchStaticJson('briefing-24.json', true),
+      fetchStaticJson('cockpit.json', true),
+      fetchStaticJson('articles.json', true),
+      fetchStaticJson('leaderboard.json', true),
+      workerUrl ? fetchLiveWorkerFeed(workerUrl, true) : Promise.resolve(),
+    ]);
     return { ok: true, started: true };
   }
 
@@ -341,7 +426,7 @@ export async function handleCloudApi(path, options = {}) {
     const [, id, action] = artMatch;
     const allArt = await fetchStaticJson('articles.json');
     const boot = await fetchStaticJson('bootstrap.json');
-    const target = (allArt.items || []).find((a) => a.id === id);
+    const target = liveArticlesById.get(id) || (allArt.items || []).find((a) => a.id === id);
 
     if (method === 'POST' && action === 'bookmark') {
       const set = getBookmarkSet();

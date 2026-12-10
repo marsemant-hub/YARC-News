@@ -1,9 +1,11 @@
 /**
- * YARC News — Live Cloudflare Worker Backend (Zero-cost)
+ * YARC News — Live Cloudflare Worker Backend (Zero-cost Edge)
  *
- * Powers real-time cold-article full-text extraction, Chinese translation,
- * 10-second Signal Card, Deep Signal Interpretation, and Anthropic Claude (Opus 5.5)
- * / OpenAI-compatible API proxying for the Cloud Web App & Android APK.
+ * 1. GET  /live-feed : Real-time global AI news wire (3-minute edge cache, 24/7 fresh)
+ * 2. POST /reader    : Instant full-text extraction + Chinese translation + Claude Deep Signal Interpretation
+ * 3. POST /briefing  : On-demand LLM executive briefing
+ * 4. POST /test-llm  : LLM connection tester
+ * 5. Cron scheduled  : Reliably dispatches GitHub Actions `update-and-deploy.yml` every 20 minutes
  */
 
 const CORS_HEADERS = {
@@ -26,6 +28,12 @@ const RESTRICTED_DOMAINS = {
   'x.com': '需登录 X 查看',
 };
 
+const RESTRICTED_PUBLISHER_REGEX =
+  /\b(reuters|bloomberg|wall street journal|wsj|financial times|new york times|washington post|the information|economist|business insider|barron'?s|seeking alpha)\b/i;
+
+const AI_KEYWORD_REGEX =
+  /(人工智能|大模型|生成式|具身智能|智能体|算力|芯片|智算|千问|通义|豆包|文心|混元|盘古|星火|智谱|月之暗面|阶跃|百川|零一万物|商汤|旷视|宇树|英伟达|黄仁勋|奥特曼|马斯克|机器人|\b(AI|AIGC|AGI|LLM|GPT|ChatGPT|OpenAI|Claude|Anthropic|Gemini|DeepSeek|Qwen|Kimi|Llama|Grok|xAI|Sora|MCP|Agent|Agentic|NVIDIA|GPU|H100|H200|B200|TPU|Transformer|Hugging\s*Face|Cursor|Copilot|Codex|Mistral|Perplexity|Midjourney|Runway|Vibe\s*Coding)\b)/i;
+
 const POST_POLISH = [
   [/法学硕士/g, '大模型'],
   [/克劳德/g, 'Claude'],
@@ -42,6 +50,21 @@ const POST_POLISH = [
   [/变压器架构/g, 'Transformer 架构'],
   [/([\u4e00-\u9fff])\s+([，。！？；：、）】》])/g, '$1$2'],
   [/([（【《])\s+([\u4e00-\u9fff])/g, '$1$2'],
+];
+
+const ENTITY_RULES = [
+  ['OpenAI', /\b(openai|chatgpt|gpt-?\d|sora|codex|sam altman|奥特曼)\b/i],
+  ['Anthropic', /\b(anthropic|claude)\b/i],
+  ['Google', /\b(google|deepmind|gemini|veo|imagen|nano banana)\b|谷歌/i],
+  ['NVIDIA', /\b(nvidia|cuda|blackwell|rubin|h100|h200|b200|jensen huang)\b|英伟达|黄仁勋/i],
+  ['DeepSeek', /\bdeepseek\b|深度求索/i],
+  ['Meta', /\b(meta ai|llama\s?\d|zuckerberg)\b/i],
+  ['Microsoft', /\b(microsoft|copilot|azure ai|nadella)\b|微软|纳德拉/i],
+  ['xAI', /\b(xai|grok|spacexai)\b/i],
+  ['Apple', /\b(apple intelligence|siri|mlx)\b|苹果/i],
+  ['Qwen', /\b(qwen|alibaba|tongyi)\b|阿里|千问|通义/i],
+  ['ByteDance', /\b(bytedance|doubao|seedance|jimeng)\b|字节|豆包|即梦/i],
+  ['Huawei', /\bhuawei\b|华为|盘古|昇腾/i],
 ];
 
 const SIGNAL_PATTERNS = [
@@ -83,10 +106,10 @@ const SIGNAL_PATTERNS = [
   },
 ];
 
-function jsonResp(data, status = 200) {
+function jsonResp(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
     status,
-    headers: { 'Content-Type': 'application/json; charset=utf-8', ...CORS_HEADERS },
+    headers: { 'Content-Type': 'application/json; charset=utf-8', ...CORS_HEADERS, ...extraHeaders },
   });
 }
 
@@ -98,6 +121,7 @@ function polishZh(text = '') {
 
 function decodeHtml(str = '') {
   return String(str)
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
     .replace(/&nbsp;/gi, ' ')
     .replace(/&amp;/gi, '&')
     .replace(/&lt;/gi, '<')
@@ -107,6 +131,322 @@ function decodeHtml(str = '') {
     .replace(/<[^>]+>/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function shortHash(str = '') {
+  let h1 = 0xdeadbeef ^ str.length;
+  let h2 = 0x41c6ce57 ^ str.length;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return 'live_' + (h2 >>> 0).toString(16).padStart(8, '0') + (h1 >>> 0).toString(16).padStart(8, '0');
+}
+
+function getHost(rawUrl = '') {
+  try {
+    return new URL(rawUrl).hostname.toLowerCase().replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+}
+
+function isRestrictedUrl(rawUrl = '') {
+  const host = getHost(rawUrl);
+  if (!host) return false;
+  return Object.keys(RESTRICTED_DOMAINS).some((d) => host === d || host.endsWith(`.${d}`));
+}
+
+function classifyLiveItem(title = '', summary = '', category = 'media') {
+  const hay = `${title} ${summary}`;
+  const entities = [];
+  for (const [name, re] of ENTITY_RULES) {
+    if (re.test(hay)) entities.push(name);
+  }
+  const topics = [];
+  if (/launch|release|unveil|introduc|announc|发布|推出|上线|开源/i.test(hay)) topics.push('release');
+  if (/agent|agentic|mcp|codex|cursor|claude code|copilot|智能体|编程/i.test(hay)) topics.push('agent');
+  if (/llm|gpt|claude|gemini|deepseek|qwen|llama|grok|大模型|推理/i.test(hay)) topics.push('llm');
+  if (/image|video|audio|voice|speech|multimodal|sora|图像|视频|语音|多模态/i.test(hay)) topics.push('multimodal');
+  if (/open[- ]source|open[- ]weight|github|hugging face|开源/i.test(hay)) topics.push('opensource');
+  if (/funding|billion|million|lawsuit|chip|nvidia|datacenter|监管|融资|起诉|算力|芯片|数据中心|事业部|重组/i.test(hay)) topics.push('business');
+  if (category === 'papers' || /arxiv|paper|benchmark|论文/i.test(hay)) topics.push('paper');
+  if (topics.length === 0) topics.push('llm');
+
+  const signalTier = entities.length >= 1 && /发布|推出|上线|禁止|起诉|开源|融资|launch|release|unveil|announce|ban|sue/i.test(hay)
+    ? 'A'
+    : 'B';
+  return { entities: entities.slice(0, 4), topics: topics.slice(0, 3), signalTier };
+}
+
+function extractXmlTag(chunk, tag) {
+  const m = chunk.match(new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'i'));
+  return m ? decodeHtml(m[1]) : '';
+}
+
+function parseRssOrAtom(xml = '', limit = 20) {
+  const items = [];
+  const itemMatches = xml.match(/<item\b[\s\S]*?<\/item>/gi) || [];
+  if (itemMatches.length > 0) {
+    for (const chunk of itemMatches.slice(0, limit)) {
+      const title = extractXmlTag(chunk, 'title');
+      const link = extractXmlTag(chunk, 'link') || extractXmlTag(chunk, 'guid');
+      const desc = extractXmlTag(chunk, 'description');
+      const pubStr = extractXmlTag(chunk, 'pubDate') || extractXmlTag(chunk, 'dc:date');
+      const sourceTag = extractXmlTag(chunk, 'source');
+      const ts = pubStr ? Date.parse(pubStr) : Date.now();
+      if (title && link && /^https?:\/\//i.test(link)) {
+        items.push({
+          title,
+          url: link,
+          summary: desc.slice(0, 260),
+          publishedAt: Number.isFinite(ts) ? ts : Date.now(),
+          publisher: sourceTag,
+        });
+      }
+    }
+    return items;
+  }
+
+  const entryMatches = xml.match(/<entry\b[\s\S]*?<\/entry>/gi) || [];
+  for (const chunk of entryMatches.slice(0, limit)) {
+    const title = extractXmlTag(chunk, 'title');
+    const linkHref = chunk.match(/<link\b[^>]+href=["']([^"']+)["']/i)?.[1] || '';
+    const desc = extractXmlTag(chunk, 'summary') || extractXmlTag(chunk, 'content');
+    const pubStr = extractXmlTag(chunk, 'published') || extractXmlTag(chunk, 'updated');
+    const ts = pubStr ? Date.parse(pubStr) : Date.now();
+    if (title && linkHref && /^https?:\/\//i.test(linkHref)) {
+      items.push({
+        title,
+        url: linkHref,
+        summary: desc.slice(0, 260),
+        publishedAt: Number.isFinite(ts) ? ts : Date.now(),
+        publisher: '',
+      });
+    }
+  }
+  return items;
+}
+
+async function fetchWithTimeout(url, opts = {}, timeoutMs = 6500) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(url, {
+      ...opts,
+      signal: ctrl.signal,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/134.0.0.0 Safari/537.36',
+        ...(opts.headers || {}),
+      },
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchLiveFeeds() {
+  const now = Date.now();
+  const sevenDaysAgo = now - 7 * 86_400_000;
+  const rawItems = [];
+
+  const tasks = [
+    // 1. Google News Global AI 24h Live Wire
+    async () => {
+      const r = await fetchWithTimeout(
+        'https://news.google.com/rss/search?q=(AI+OR+LLM+OR+OpenAI+OR+Anthropic+OR+DeepSeek+OR+Gemini+OR+NVIDIA)+when:1d&hl=en-US&gl=US&ceid=US:en'
+      );
+      if (!r.ok) return;
+      const xml = await r.text();
+      for (const it of parseRssOrAtom(xml, 24)) {
+        if (RESTRICTED_PUBLISHER_REGEX.test(it.publisher || '') || RESTRICTED_PUBLISHER_REGEX.test(it.title)) continue;
+        const cleanTitle = it.title.replace(/\s+-\s+[^-]{2,45}$/, '').trim();
+        rawItems.push({
+          ...it,
+          title: cleanTitle || it.title,
+          sourceId: 'google-news-ai-live',
+          sourceName: it.publisher || 'Global AI Wire',
+          category: 'media',
+          lang: 'en',
+        });
+      }
+    },
+    // 2. IT之家 AI 快讯
+    async () => {
+      const r = await fetchWithTimeout('https://www.ithome.com/rss/');
+      if (!r.ok) return;
+      const xml = await r.text();
+      for (const it of parseRssOrAtom(xml, 45)) {
+        if (!AI_KEYWORD_REGEX.test(`${it.title} ${it.summary}`)) continue;
+        rawItems.push({
+          ...it,
+          sourceId: 'ithome-ai',
+          sourceName: 'IT之家 AI 快讯',
+          category: 'chinese',
+          lang: 'zh',
+        });
+      }
+    },
+    // 3. 36氪 AI 快讯
+    async () => {
+      const r = await fetchWithTimeout('https://36kr.com/feed');
+      if (!r.ok) return;
+      const xml = await r.text();
+      for (const it of parseRssOrAtom(xml, 35)) {
+        if (!AI_KEYWORD_REGEX.test(`${it.title} ${it.summary}`)) continue;
+        rawItems.push({
+          ...it,
+          sourceId: '36kr-ai-flash',
+          sourceName: '36氪 AI 快讯',
+          category: 'chinese',
+          lang: 'zh',
+        });
+      }
+    },
+    // 4. Hacker News AI (fresh 12h rising + 24h top)
+    async () => {
+      const since12h = Math.floor((now - 12 * 3_600_000) / 1000);
+      const q = encodeURIComponent('AI OR LLM OR OpenAI OR Claude OR Gemini OR DeepSeek OR Agent OR NVIDIA');
+      const r = await fetchWithTimeout(
+        `https://hn.algolia.com/api/v1/search_by_date?tags=story&query=${q}&numericFilters=created_at_i>${since12h},points>5&hitsPerPage=18`
+      );
+      if (!r.ok) return;
+      const data = await r.json();
+      for (const hit of data?.hits || []) {
+        const targetUrl = hit.url || `https://news.ycombinator.com/item?id=${hit.objectID}`;
+        if (isRestrictedUrl(targetUrl)) continue;
+        rawItems.push({
+          title: hit.title || '',
+          url: targetUrl,
+          discussionUrl: `https://news.ycombinator.com/item?id=${hit.objectID}`,
+          summary: '',
+          publishedAt: (hit.created_at_i || Math.floor(now / 1000)) * 1000,
+          score: hit.points || 0,
+          commentsCount: hit.num_comments || 0,
+          sourceId: 'hacker-news-ai',
+          sourceName: 'Hacker News AI',
+          category: 'community',
+          lang: 'en',
+        });
+      }
+    },
+    // 5. TechCrunch AI
+    async () => {
+      const r = await fetchWithTimeout('https://techcrunch.com/category/artificial-intelligence/feed/');
+      if (!r.ok) return;
+      const xml = await r.text();
+      for (const it of parseRssOrAtom(xml, 10)) {
+        rawItems.push({
+          ...it,
+          sourceId: 'techcrunch-ai',
+          sourceName: 'TechCrunch AI',
+          category: 'media',
+          lang: 'en',
+        });
+      }
+    },
+    // 6. The Verge AI
+    async () => {
+      const r = await fetchWithTimeout('https://www.theverge.com/rss/ai-artificial-intelligence/index.xml');
+      if (!r.ok) return;
+      const xml = await r.text();
+      for (const it of parseRssOrAtom(xml, 10)) {
+        rawItems.push({
+          ...it,
+          sourceId: 'theverge-ai',
+          sourceName: 'The Verge AI',
+          category: 'media',
+          lang: 'en',
+        });
+      }
+    },
+    // 7. Hugging Face Daily Papers
+    async () => {
+      const r = await fetchWithTimeout('https://huggingface.co/api/daily_papers');
+      if (!r.ok) return;
+      const list = await r.json();
+      for (const entry of (Array.isArray(list) ? list : []).slice(0, 10)) {
+        const p = entry?.paper || entry;
+        if (!p?.id || !p?.title) continue;
+        const ts = p.publishedAt ? Date.parse(p.publishedAt) : now;
+        rawItems.push({
+          title: p.title,
+          url: `https://huggingface.co/papers/${p.id}`,
+          summary: (p.summary || '').slice(0, 260),
+          publishedAt: Number.isFinite(ts) ? ts : now,
+          score: p.upvotes || 0,
+          sourceId: 'huggingface-papers',
+          sourceName: 'Hugging Face 每日论文',
+          category: 'papers',
+          lang: 'en',
+        });
+      }
+    },
+  ];
+
+  await Promise.allSettled(tasks.map((fn) => fn()));
+
+  // Deduplicate by URL / normalized title & enforce strict 7-day freshness cutoff
+  const seenUrls = new Set();
+  const seenTitles = new Set();
+  const filtered = [];
+  for (const item of rawItems) {
+    if (!item.title || !item.url) continue;
+    if (isRestrictedUrl(item.url)) continue;
+    const pubAt = Math.min(now, item.publishedAt || now);
+    if (pubAt < sevenDaysAgo) continue;
+    const normUrl = item.url.replace(/[?#].*$/, '').toLowerCase();
+    const normTitle = item.title.toLowerCase().replace(/[^a-z0-9\u4e00-\u9fff]+/g, '').slice(0, 55);
+    if (seenUrls.has(normUrl) || (normTitle && seenTitles.has(normTitle))) continue;
+    seenUrls.add(normUrl);
+    if (normTitle) seenTitles.add(normTitle);
+    const meta = classifyLiveItem(item.title, item.summary, item.category);
+    filtered.push({
+      id: shortHash(item.url),
+      sourceId: item.sourceId,
+      sourceName: item.sourceName,
+      category: item.category,
+      title: item.title,
+      titleZh: item.lang === 'zh' ? item.title : '',
+      summary: item.summary || '',
+      summaryZh: item.lang === 'zh' ? item.summary || '' : '',
+      url: item.url,
+      discussionUrl: item.discussionUrl || '',
+      domain: getHost(item.url),
+      lang: item.lang,
+      publishedAt: pubAt,
+      fetchedAt: now,
+      score: item.score || 0,
+      commentsCount: item.commentsCount || 0,
+      hotScore: (item.score || 0) + (meta.signalTier === 'A' ? 20 : 5),
+      topics: meta.topics,
+      entities: meta.entities,
+      signalTier: meta.signalTier,
+      accessStatus: 'ok',
+      isLive: true,
+    });
+  }
+
+  filtered.sort((a, b) => b.publishedAt - a.publishedAt);
+  const top = filtered.slice(0, 60);
+
+  // Fast parallel translation of newest English headlines at Cloudflare edge
+  const toTranslate = top.filter((a) => a.lang === 'en' && !a.titleZh).slice(0, 32);
+  await Promise.allSettled(
+    toTranslate.map(async (a) => {
+      const zh = await translateFree(a.title);
+      if (zh && hasEnoughChinese(zh)) a.titleZh = zh;
+    })
+  );
+
+  return {
+    updatedAt: now,
+    count: top.length,
+    items: top,
+  };
 }
 
 function extractBlocksFromHtml(html) {
@@ -148,10 +488,9 @@ function hasEnoughChinese(text = '') {
 
 async function translateFree(text) {
   if (!text || hasEnoughChinese(text)) return polishZh(text);
-  // Try Google Translate (Cloudflare edge IPs are clean and fast!)
   try {
     const u = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=zh-CN&dt=t&q=' + encodeURIComponent(text.slice(0, 1200));
-    const r = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+    const r = await fetchWithTimeout(u, {}, 4500);
     if (r.ok) {
       const data = await r.json();
       const out = Array.isArray(data?.[0]) ? data[0].map((p) => p?.[0] || '').join('') : '';
@@ -161,6 +500,22 @@ async function translateFree(text) {
     // Fallback below
   }
   return text;
+}
+
+function resolveEffectiveLlm(clientLlm, env) {
+  if (clientLlm?.enabled && clientLlm?.apiKey && clientLlm?.baseUrl && clientLlm?.model) {
+    return clientLlm;
+  }
+  if (env?.LLM_API_KEY && env?.LLM_BASE_URL && env?.LLM_MODEL) {
+    return {
+      enabled: true,
+      apiKey: env.LLM_API_KEY,
+      baseUrl: env.LLM_BASE_URL,
+      model: env.LLM_MODEL,
+      providerFormat: env.LLM_PROVIDER_FORMAT || 'auto',
+    };
+  }
+  return null;
 }
 
 async function callUserLlm(messages, llm = {}, { maxTokens = 1200, temperature = 0.3 } = {}) {
@@ -238,8 +593,38 @@ function buildBuiltinInterpretation(article, keyPoints) {
   };
 }
 
+async function dispatchGithubSync(env) {
+  const token = env?.GH_DISPATCH_TOKEN;
+  const repo = env?.GH_REPO || 'marsemant-hub/YARC-News';
+  const workflow = env?.GH_WORKFLOW || 'update-and-deploy.yml';
+  if (!token) return { ok: false, skipped: true, reason: 'GH_DISPATCH_TOKEN not configured' };
+
+  const res = await fetch(
+    `https://api.github.com/repos/${repo}/actions/workflows/${workflow}/dispatches`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/vnd.github+json',
+        'User-Agent': 'YARC-News-Cloudflare-Cron',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ ref: 'main' }),
+    }
+  );
+  return { ok: res.ok, status: res.status };
+}
+
 export default {
-  async fetch(request) {
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(
+      dispatchGithubSync(env).catch((err) => {
+        console.error('[Cron] GitHub dispatch failed:', err?.message);
+      })
+    );
+  },
+
+  async fetch(request, env, ctx) {
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
@@ -247,14 +632,39 @@ export default {
     const url = new URL(request.url);
     try {
       if (url.pathname === '/health' || url.pathname === '/') {
-        return jsonResp({ ok: true, service: 'yarc-news-worker' });
+        return jsonResp({
+          ok: true,
+          service: 'yarc-news-worker',
+          liveFeed: true,
+          hasDispatchToken: Boolean(env?.GH_DISPATCH_TOKEN),
+          hasServerLlm: Boolean(env?.LLM_API_KEY),
+          now: Date.now(),
+        });
+      }
+
+      // Real-time 3-minute edge-cached Global AI Live Wire!
+      if (request.method === 'GET' && url.pathname === '/live-feed') {
+        const bust = url.searchParams.get('refresh') === '1';
+        const cache = caches.default;
+        const cacheKey = new Request(`${url.origin}/live-feed-cache-v1`, { method: 'GET' });
+        if (!bust) {
+          const cached = await cache.match(cacheKey);
+          if (cached) return cached;
+        }
+        const payload = await fetchLiveFeeds();
+        const resp = jsonResp(payload, 200, {
+          'Cache-Control': 'public, max-age=180',
+        });
+        ctx.waitUntil(cache.put(cacheKey, resp.clone()));
+        return resp;
       }
 
       if (request.method === 'POST' && url.pathname === '/reader') {
-        const { article, llm } = await request.json();
+        const { article, llm: clientLlm } = await request.json();
         if (!article?.url) return jsonResp({ error: '缺少文章 URL' }, 400);
+        const llm = resolveEffectiveLlm(clientLlm, env);
 
-        const host = new URL(article.url).hostname.toLowerCase().replace(/^www\./, '');
+        const host = getHost(article.url);
         for (const [dom, reason] of Object.entries(RESTRICTED_DOMAINS)) {
           if (host === dom || host.endsWith(`.${dom}`)) {
             return jsonResp({
@@ -275,10 +685,7 @@ export default {
         let blocks = [];
         let sourceMethod = 'direct';
         try {
-          const res = await fetch(article.url, {
-            headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/134.0.0.0 Safari/537.36' },
-            redirect: 'follow',
-          });
+          const res = await fetchWithTimeout(article.url, { redirect: 'follow' }, 10_000);
           const html = await res.text();
           if (res.status === 401 || res.status === 403 || res.status === 429 || /verify you are human|datadome|访问暂时受限/i.test(html.slice(0, 15000))) {
             return jsonResp({
@@ -297,6 +704,28 @@ export default {
           blocks = extractBlocksFromHtml(html);
         } catch {
           blocks = [];
+        }
+
+        if (blocks.length < 3) {
+          try {
+            const jinaRes = await fetchWithTimeout(`https://r.jina.ai/${article.url}`, { headers: { Accept: 'text/plain' } }, 10_000);
+            if (jinaRes.ok) {
+              const md = await jinaRes.text();
+              const bodyMd = md.replace(/^Title:[\s\S]*?Markdown Content:\s*/i, '');
+              const jBlocks = bodyMd
+                .split(/\n{2,}/)
+                .map((c) => c.replace(/!\[[^\]]*\]\([^)]+\)/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').replace(/[*_`]/g, '').trim())
+                .filter((t) => t.length >= 22)
+                .slice(0, 35)
+                .map((t) => ({ type: /^#{1,3}\s+/.test(t) ? 'heading' : 'paragraph', text: t.replace(/^#{1,3}\s+/, '') }));
+              if (jBlocks.length > blocks.length) {
+                blocks = jBlocks;
+                sourceMethod = 'jina';
+              }
+            }
+          } catch {
+            // keep direct blocks
+          }
         }
 
         if (blocks.length === 0 && article.summary) {
@@ -358,7 +787,9 @@ export default {
       }
 
       if (request.method === 'POST' && url.pathname === '/briefing') {
-        const { articles = [], llm } = await request.json();
+        const { articles = [], llm: clientLlm } = await request.json();
+        const llm = resolveEffectiveLlm(clientLlm, env);
+        if (!llm) return jsonResp({ error: '未配置大模型 API' }, 400);
         const list = articles
           .slice(0, 22)
           .map((a, i) => `${i + 1}. [${a.sourceName}] ${a.titleZh || a.title}`)

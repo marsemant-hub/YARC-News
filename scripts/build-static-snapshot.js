@@ -123,10 +123,21 @@ async function main() {
     }
   }
 
-  const preCacheTargets = Array.from(briefingArticleIds.values()).slice(0, 26);
-  console.log(`[Snapshot] Pre-caching full Chinese reader + Signal Card for ${preCacheTargets.length} briefing articles...`);
+  const preCacheTargets = Array.from(briefingArticleIds.values()).slice(0, 16);
+  console.log(`[Snapshot] Pre-caching full Chinese reader + Signal Card for ${preCacheTargets.length} briefing articles (4x parallel)...`);
   let cachedCount = 0;
-  for (const item of preCacheTargets) {
+  async function runPool(items, concurrency, workerFn) {
+    let idx = 0;
+    await Promise.all(
+      Array.from({ length: Math.min(concurrency, items.length || 1) }, async () => {
+        while (idx < items.length) {
+          const item = items[idx++];
+          await workerFn(item);
+        }
+      })
+    );
+  }
+  await runPool(preCacheTargets, 4, async (item) => {
     try {
       const reader = await getTranslatedArticleReader(item, { forceRefresh: false });
       const interpretation = reader.restricted
@@ -140,15 +151,15 @@ async function main() {
     } catch {
       // Skip unreachable item; Cloudflare Worker handles cold reads on demand
     }
-  }
+  });
   console.log(`  Pre-cached ${cachedCount} full Chinese reader views.`);
 
-  // Pre-cache top 10 GitHub AI Rising repo Chinese readers for instant in-app viewing
+  // Pre-cache top 8 GitHub AI Rising repo Chinese readers in parallel for instant in-app viewing
   const reposDir = path.join(OUT_DIR, 'repos');
   fs.mkdirSync(reposDir, { recursive: true });
-  const ghTargets = getGithubTrendingList(10);
-  console.log(`[Snapshot] Pre-caching in-app Chinese README readers for ${ghTargets.length} GitHub repos...`);
-  for (const r of ghTargets) {
+  const ghTargets = getGithubTrendingList(8);
+  console.log(`[Snapshot] Pre-caching in-app Chinese README readers for ${ghTargets.length} GitHub repos (4x parallel)...`);
+  await runPool(ghTargets, 4, async (r) => {
     try {
       const readerData = await getGithubRepoReader(r.fullName);
       const safeKey = r.fullName.replace(/[^a-zA-Z0-9._-]/g, '__');
@@ -156,7 +167,7 @@ async function main() {
     } catch {
       // skip
     }
-  }
+  });
 
   // Export all static API JSON bundles
   const stats = getStats();

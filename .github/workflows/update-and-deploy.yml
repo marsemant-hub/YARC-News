@@ -2,8 +2,8 @@ name: Update AI Briefing & Deploy Cloud Web
 
 on:
   schedule:
-    # Auto-refresh every 15 minutes, 24/7 (strict 7-day rolling window)
-    - cron: '*/15 * * * *'
+    # Backup schedule (primary reliable 20-min trigger is driven by Cloudflare Worker Cron)
+    - cron: '0 */2 * * *'
   workflow_dispatch:
   push:
     branches:
@@ -16,7 +16,7 @@ permissions:
 
 concurrency:
   group: pages-deploy
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:

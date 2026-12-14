@@ -486,21 +486,36 @@ export default function LeaderboardView({ pureMode = false, onJumpToEntityNews }
                       </div>
                     </div>
 
-                    {/* Right Primary Score + Mini Bar */}
-                    <div className="w-16 shrink-0 text-right tabular-nums">
-                      <div className="text-[13.5px] leading-tight font-bold text-sky-600 dark:text-sky-400">
+                    {/* Right Primary Score + Speed (t/s) aligned cleanly in 2 compact lines */}
+                    <div className="w-[78px] shrink-0 text-right tabular-nums">
+                      <div
+                        className={`text-[13.5px] leading-snug font-bold ${
+                          dimension === 'speed'
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-sky-600 dark:text-sky-400'
+                        }`}
+                      >
                         {primaryScore ?? '-'}
                         {primaryScore != null && (
                           <span className="ml-0.5 text-[9.5px] font-normal text-slate-400">
-                            {activeDimMeta.unit === 'tok/s' ? '' : activeDimMeta.unit}
+                            {activeDimMeta.unit === 'tok/s' ? 't/s' : activeDimMeta.unit}
                           </span>
                         )}
                       </div>
-                      <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                        <div
-                          className="h-full rounded-full bg-gradient-to-r from-sky-500 to-indigo-500"
-                          style={{ width: `${pct}%` }}
-                        />
+                      <div className="mt-0.5 text-[10.5px] leading-tight text-slate-400">
+                        {dimension === 'speed' ? (
+                          m.intelligenceIndex != null ? (
+                            <span>智力 {m.intelligenceIndex.toFixed(1)}</span>
+                          ) : (
+                            <span>-</span>
+                          )
+                        ) : m.outputSpeed != null ? (
+                          <span className="font-medium text-emerald-600/90 dark:text-emerald-400/90">
+                            {m.outputSpeed} t/s
+                          </span>
+                        ) : (
+                          <span>-</span>
+                        )}
                       </div>
                     </div>
                   </div>

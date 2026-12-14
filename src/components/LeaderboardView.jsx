@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Trophy,
   RefreshCw,
@@ -13,6 +13,9 @@ import {
   CheckSquare,
   Square,
   X,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
 } from 'lucide-react';
 import { apiFetch, formatRelativeTime } from '../utils.js';
 
@@ -61,8 +64,33 @@ function mapCreatorToNewsEntity(creator) {
   return '';
 }
 
+const SORT_COLUMNS = [
+  { id: 'intelligence', label: '综合智力分', short: '智力', defaultDir: 'desc' },
+  { id: 'coding', label: '编程/Agent', short: '编程', defaultDir: 'desc' },
+  { id: 'reasoning', label: '前沿推理', short: '推理', defaultDir: 'desc' },
+  { id: 'price', label: 'API 价格', short: '价格', defaultDir: 'asc' },
+  { id: 'speed', label: '速度', short: '速度', defaultDir: 'desc' },
+  { id: 'context', label: '上下文', short: '上下文', defaultDir: 'desc' },
+];
+
+function getMetricValue(m, field) {
+  if (field === 'coding') return m.codingScore ?? null;
+  if (field === 'reasoning') return m.reasoningScore ?? null;
+  if (field === 'speed') return m.outputSpeed ?? null;
+  if (field === 'context') return m.contextWindow ?? null;
+  if (field === 'value') return m.valueScore ?? null;
+  if (field === 'price') {
+    if (m.priceBlended != null) return m.priceBlended;
+    if (m.priceInput != null && m.priceOutput != null) return (m.priceInput * 3 + m.priceOutput) / 4;
+    return m.priceInput ?? m.priceOutput ?? null;
+  }
+  return m.intelligenceIndex ?? null;
+}
+
 export default function LeaderboardView({ pureMode = false, onJumpToEntityNews }) {
   const [dimension, setDimension] = useState('intelligence');
+  const [sortField, setSortField] = useState(null);
+  const [sortDir, setSortDir] = useState('desc');
   const [license, setLicense] = useState('all');
   const [creator, setCreator] = useState('');
   const [search, setSearch] = useState('');
@@ -113,25 +141,86 @@ export default function LeaderboardView({ pureMode = false, onJumpToEntityNews }
   };
 
   const activeDimMeta = DIMENSIONS.find((d) => d.id === dimension) || DIMENSIONS[0];
-  const models = data?.models || [];
+  const rawModels = data?.models || [];
+  const defaultField =
+    dimension === 'coding'
+      ? 'coding'
+      : dimension === 'reasoning'
+      ? 'reasoning'
+      : dimension === 'speed'
+      ? 'speed'
+      : dimension === 'value'
+      ? 'value'
+      : 'intelligence';
+  const activeSortField = sortField || defaultField;
+  const activeSortDir = sortField ? sortDir : 'desc';
+
+  const handleColumnSort = (colId) => {
+    const colMeta = SORT_COLUMNS.find((c) => c.id === colId);
+    if (!colMeta) return;
+    if (activeSortField === colId) {
+      setSortField(colId);
+      setSortDir((prev) => (prev === 'desc' ? 'asc' : 'desc'));
+    } else {
+      setSortField(colId);
+      setSortDir(colMeta.defaultDir);
+    }
+  };
+
+  const models = useMemo(() => {
+    if (!sortField) return rawModels;
+    const copy = [...rawModels].sort((a, b) => {
+      const va = getMetricValue(a, sortField);
+      const vb = getMetricValue(b, sortField);
+      if (va == null && vb == null) return 0;
+      if (va == null) return 1;
+      if (vb == null) return -1;
+      const diff = sortDir === 'asc' ? va - vb : vb - va;
+      if (diff !== 0) return diff;
+      return (b.intelligenceIndex || 0) - (a.intelligenceIndex || 0);
+    });
+    return copy.map((m, idx) => ({ ...m, rank: idx + 1 }));
+  }, [rawModels, sortField, sortDir]);
+
   const top3 = models.slice(0, 3);
   const maxPrimaryScore = Math.max(
     1,
-    ...models.map((m) => {
-      if (dimension === 'coding') return m.codingScore || 0;
-      if (dimension === 'reasoning') return m.reasoningScore || 0;
-      if (dimension === 'value') return m.valueScore || 0;
-      if (dimension === 'speed') return m.outputSpeed || 0;
-      return m.intelligenceIndex || 0;
-    })
+    ...models.map((m) => getMetricValue(m, activeSortField) || 0)
   );
 
-  const getPrimaryValue = (m) => {
-    if (dimension === 'coding') return m.codingScore;
-    if (dimension === 'reasoning') return m.reasoningScore;
-    if (dimension === 'value') return m.valueScore;
-    if (dimension === 'speed') return m.outputSpeed;
-    return m.intelligenceIndex;
+  const formatActivePrimary = (m) => {
+    if (activeSortField === 'coding') {
+      return m.codingScore != null ? { value: m.codingScore.toFixed(1), unit: '%' } : { value: '-', unit: '' };
+    }
+    if (activeSortField === 'reasoning') {
+      return m.reasoningScore != null ? { value: m.reasoningScore.toFixed(1), unit: '%' } : { value: '-', unit: '' };
+    }
+    if (activeSortField === 'speed') {
+      return m.outputSpeed != null ? { value: String(m.outputSpeed), unit: 't/s' } : { value: '-', unit: '' };
+    }
+    if (activeSortField === 'context') {
+      return { value: formatContext(m.contextWindow), unit: '' };
+    }
+    if (activeSortField === 'price') {
+      return m.priceInput != null || m.priceOutput != null
+        ? { value: `${formatPrice(m.priceInput)}/${formatPrice(m.priceOutput)}`, unit: '' }
+        : { value: '-', unit: '' };
+    }
+    if (activeSortField === 'value') {
+      return m.valueScore != null ? { value: String(m.valueScore), unit: '指数' } : { value: '-', unit: '' };
+    }
+    return m.intelligenceIndex != null ? { value: m.intelligenceIndex.toFixed(1), unit: '分' } : { value: '-', unit: '' };
+  };
+
+  const renderSortIcon = (colId) => {
+    if (activeSortField !== colId) {
+      return <ArrowUpDown className="h-3 w-3 opacity-35" />;
+    }
+    return activeSortDir === 'asc' ? (
+      <ArrowUp className="h-3 w-3" />
+    ) : (
+      <ArrowDown className="h-3 w-3" />
+    );
   };
 
   const medalStyles = [
@@ -208,6 +297,8 @@ export default function LeaderboardView({ pureMode = false, onJumpToEntityNews }
                 key={dim.id}
                 onClick={() => {
                   setDimension(dim.id);
+                  setSortField(null);
+                  setSortDir('desc');
                   if (dim.id === 'open') setLicense('all');
                 }}
                 className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
@@ -235,7 +326,7 @@ export default function LeaderboardView({ pureMode = false, onJumpToEntityNews }
         <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
           {top3.map((m, i) => {
             const style = medalStyles[i];
-            const score = getPrimaryValue(m);
+            const primary = formatActivePrimary(m);
             const newsEntity = mapCreatorToNewsEntity(m.creator);
             return (
               <div
@@ -253,12 +344,14 @@ export default function LeaderboardView({ pureMode = false, onJumpToEntityNews }
                     </span>
                   </div>
                   <div className="shrink-0 text-right tabular-nums">
-                    <span className="text-[17px] leading-none font-extrabold tracking-tight text-slate-900 dark:text-white">
-                      {score ?? '-'}
+                    <span className={`leading-none font-extrabold tracking-tight text-slate-900 dark:text-white ${activeSortField === 'price' ? 'text-[13.5px]' : 'text-[17px]'}`}>
+                      {primary.value}
                     </span>
-                    <span className="ml-0.5 text-[10px] font-medium text-slate-400">
-                      {activeDimMeta.unit}
-                    </span>
+                    {primary.unit && (
+                      <span className="ml-0.5 text-[10px] font-medium text-slate-400">
+                        {primary.unit}
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -430,100 +523,130 @@ export default function LeaderboardView({ pureMode = false, onJumpToEntityNews }
           </div>
         ) : (
           <>
-            {/* Compact Mobile / APK List (each row ~48px tall, zero horizontal cut-off) */}
-            <div className={pureMode ? 'divide-y divide-slate-100 dark:divide-slate-800/70' : 'divide-y divide-slate-100 md:hidden dark:divide-slate-800/70'}>
-              {models.map((m) => {
-                const primaryScore = getPrimaryValue(m);
-                const pct = Math.min(100, Math.round(((m.intelligenceIndex || 0) / Math.max(65, maxPrimaryScore)) * 100));
-                return (
-                  <div
-                    key={m.id}
-                    className="flex items-center gap-2.5 px-3 py-2"
-                  >
-                    {/* Compact Rank */}
-                    <div className="w-6 shrink-0 text-center text-[11px] font-bold tabular-nums">
-                      {m.rank === 1 ? (
-                        <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-amber-500 text-[10px] text-white">
-                          1
-                        </span>
-                      ) : m.rank === 2 ? (
-                        <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-slate-400 text-[10px] text-white">
-                          2
-                        </span>
-                      ) : m.rank === 3 ? (
-                        <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-orange-500 text-[10px] text-white">
-                          3
-                        </span>
-                      ) : (
-                        <span className="text-slate-400">{m.rank}</span>
-                      )}
-                    </div>
+            {/* Compact Mobile / APK List (with clickable column sort bar!) */}
+            <div className={pureMode ? '' : 'md:hidden'}>
+              {/* Clickable Mobile Sort Header Bar */}
+              <div className="flex items-center justify-between gap-1 overflow-x-auto border-b border-slate-200/80 bg-slate-50/90 px-2.5 py-1.5 no-scrollbar dark:border-slate-800 dark:bg-slate-900/60">
+                {SORT_COLUMNS.map((col) => {
+                  const isActive = activeSortField === col.id;
+                  return (
+                    <button
+                      key={col.id}
+                      type="button"
+                      onClick={() => handleColumnSort(col.id)}
+                      className={`inline-flex shrink-0 items-center gap-0.5 rounded-md px-2 py-1 text-[11px] font-semibold transition ${
+                        isActive
+                          ? col.id === 'speed'
+                            ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                            : 'bg-sky-500/15 text-sky-600 dark:text-sky-400'
+                          : 'text-slate-500 hover:bg-slate-200/60 dark:text-slate-400 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      <span>{col.short}</span>
+                      {renderSortIcon(col.id)}
+                    </button>
+                  );
+                })}
+              </div>
 
-                    {/* Model Name + Creator/Meta in 2 tight lines */}
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-[13px] leading-snug font-semibold text-slate-900 dark:text-slate-100">
-                        {m.name}
-                      </div>
-                      <div className="mt-0.5 flex items-center gap-1.5 truncate text-[10.5px] text-slate-400">
-                        <span
-                          className="inline-block h-1.5 w-1.5 shrink-0 rounded-full"
-                          style={{ backgroundColor: m.creatorColor }}
-                        />
-                        <span className="truncate text-slate-500 dark:text-slate-400">{m.creator}</span>
-                        {m.isOpenWeights && (
-                          <span className="shrink-0 rounded bg-emerald-500/15 px-1 text-[9.5px] font-semibold text-emerald-700 dark:text-emerald-300">
-                            开源
+              <div className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                {models.map((m) => {
+                  const primary = formatActivePrimary(m);
+                  return (
+                    <div
+                      key={m.id}
+                      className="flex items-center gap-2.5 px-3 py-2"
+                    >
+                      {/* Compact Rank */}
+                      <div className="w-6 shrink-0 text-center text-[11px] font-bold tabular-nums">
+                        {m.rank === 1 ? (
+                          <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-amber-500 text-[10px] text-white">
+                            1
                           </span>
-                        )}
-                        {m.isReasoning && (
-                          <span className="shrink-0 rounded bg-violet-500/15 px-1 text-[9.5px] font-medium text-violet-700 dark:text-violet-300">
-                            推理
+                        ) : m.rank === 2 ? (
+                          <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-slate-400 text-[10px] text-white">
+                            2
                           </span>
-                        )}
-                        {m.codingScore != null && dimension !== 'coding' && (
-                          <span className="shrink-0 tabular-nums">· 编程 {m.codingScore.toFixed(0)}%</span>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Right Primary Score + Speed (t/s) aligned cleanly in 2 compact lines */}
-                    <div className="w-[78px] shrink-0 text-right tabular-nums">
-                      <div
-                        className={`text-[13.5px] leading-snug font-bold ${
-                          dimension === 'speed'
-                            ? 'text-emerald-600 dark:text-emerald-400'
-                            : 'text-sky-600 dark:text-sky-400'
-                        }`}
-                      >
-                        {primaryScore ?? '-'}
-                        {primaryScore != null && (
-                          <span className="ml-0.5 text-[9.5px] font-normal text-slate-400">
-                            {activeDimMeta.unit === 'tok/s' ? 't/s' : activeDimMeta.unit}
-                          </span>
-                        )}
-                      </div>
-                      <div className="mt-0.5 text-[10.5px] leading-tight text-slate-400">
-                        {dimension === 'speed' ? (
-                          m.intelligenceIndex != null ? (
-                            <span>智力 {m.intelligenceIndex.toFixed(1)}</span>
-                          ) : (
-                            <span>-</span>
-                          )
-                        ) : m.outputSpeed != null ? (
-                          <span className="font-medium text-emerald-600/90 dark:text-emerald-400/90">
-                            {m.outputSpeed} t/s
+                        ) : m.rank === 3 ? (
+                          <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-orange-500 text-[10px] text-white">
+                            3
                           </span>
                         ) : (
-                          <span>-</span>
+                          <span className="text-slate-400">{m.rank}</span>
                         )}
                       </div>
+
+                      {/* Model Name + Creator/Meta in 2 tight lines */}
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-[13px] leading-snug font-semibold text-slate-900 dark:text-slate-100">
+                          {m.name}
+                        </div>
+                        <div className="mt-0.5 flex items-center gap-1.5 truncate text-[10.5px] text-slate-400">
+                          <span
+                            className="inline-block h-1.5 w-1.5 shrink-0 rounded-full"
+                            style={{ backgroundColor: m.creatorColor }}
+                          />
+                          <span className="truncate text-slate-500 dark:text-slate-400">{m.creator}</span>
+                          {m.isOpenWeights && (
+                            <span className="shrink-0 rounded bg-emerald-500/15 px-1 text-[9.5px] font-semibold text-emerald-700 dark:text-emerald-300">
+                              开源
+                            </span>
+                          )}
+                          {m.isReasoning && (
+                            <span className="shrink-0 rounded bg-violet-500/15 px-1 text-[9.5px] font-medium text-violet-700 dark:text-violet-300">
+                              推理
+                            </span>
+                          )}
+                          {activeSortField !== 'coding' && m.codingScore != null && (
+                            <span className="shrink-0 tabular-nums">· 编程 {m.codingScore.toFixed(0)}%</span>
+                          )}
+                          {activeSortField === 'coding' && m.intelligenceIndex != null && (
+                            <span className="shrink-0 tabular-nums">· 智力 {m.intelligenceIndex.toFixed(1)}</span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Right Primary Metric (matches active sorted column!) + Secondary Speed / Intelligence */}
+                      <div className="w-[84px] shrink-0 text-right tabular-nums">
+                        <div
+                          className={`leading-snug font-bold ${
+                            activeSortField === 'price' ? 'text-[11.5px]' : 'text-[13.5px]'
+                          } ${
+                            activeSortField === 'speed'
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-sky-600 dark:text-sky-400'
+                          }`}
+                        >
+                          {primary.value}
+                          {primary.unit && (
+                            <span className="ml-0.5 text-[9.5px] font-normal text-slate-400">
+                              {primary.unit}
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-0.5 text-[10.5px] leading-tight text-slate-400">
+                          {activeSortField === 'speed' ? (
+                            m.intelligenceIndex != null ? (
+                              <span>智力 {m.intelligenceIndex.toFixed(1)}</span>
+                            ) : (
+                              <span>-</span>
+                            )
+                          ) : m.outputSpeed != null ? (
+                            <span className="font-medium text-emerald-600/90 dark:text-emerald-400/90">
+                              {m.outputSpeed} t/s
+                            </span>
+                          ) : (
+                            <span>-</span>
+                          )}
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
 
-            {/* Desktop Full Table (compact rows) */}
+            {/* Desktop Full Table (clickable sortable column headers!) */}
             {!pureMode && (
             <div className="hidden overflow-x-auto md:block">
               <table className="w-full min-w-[780px] text-left text-xs">
@@ -532,21 +655,77 @@ export default function LeaderboardView({ pureMode = false, onJumpToEntityNews }
                     <th className="w-12 px-3 py-2 text-center">排名</th>
                     <th className="px-3 py-2">模型 / 厂商</th>
                     <th className="w-36 px-3 py-2">
-                      {dimension === 'intelligence' || dimension === 'open'
-                        ? '综合智力分 ★'
-                        : '综合智力分'}
+                      <button
+                        type="button"
+                        onClick={() => handleColumnSort('intelligence')}
+                        className={`inline-flex items-center gap-1 transition hover:text-sky-600 dark:hover:text-sky-400 ${
+                          activeSortField === 'intelligence' ? 'text-sky-600 dark:text-sky-400' : ''
+                        }`}
+                      >
+                        <span>综合智力分</span>
+                        {renderSortIcon('intelligence')}
+                      </button>
                     </th>
                     <th className="w-24 px-3 py-2">
-                      {dimension === 'coding' ? '编程/Agent ★' : '编程/Agent'}
+                      <button
+                        type="button"
+                        onClick={() => handleColumnSort('coding')}
+                        className={`inline-flex items-center gap-1 transition hover:text-sky-600 dark:hover:text-sky-400 ${
+                          activeSortField === 'coding' ? 'text-sky-600 dark:text-sky-400' : ''
+                        }`}
+                      >
+                        <span>编程/Agent</span>
+                        {renderSortIcon('coding')}
+                      </button>
                     </th>
                     <th className="w-24 px-3 py-2">
-                      {dimension === 'reasoning' ? '前沿推理 ★' : '前沿推理'}
+                      <button
+                        type="button"
+                        onClick={() => handleColumnSort('reasoning')}
+                        className={`inline-flex items-center gap-1 transition hover:text-sky-600 dark:hover:text-sky-400 ${
+                          activeSortField === 'reasoning' ? 'text-sky-600 dark:text-sky-400' : ''
+                        }`}
+                      >
+                        <span>前沿推理</span>
+                        {renderSortIcon('reasoning')}
+                      </button>
                     </th>
-                    <th className="w-28 px-3 py-2">API 价格</th>
+                    <th className="w-28 px-3 py-2">
+                      <button
+                        type="button"
+                        onClick={() => handleColumnSort('price')}
+                        className={`inline-flex items-center gap-1 transition hover:text-sky-600 dark:hover:text-sky-400 ${
+                          activeSortField === 'price' ? 'text-sky-600 dark:text-sky-400' : ''
+                        }`}
+                      >
+                        <span>API 价格</span>
+                        {renderSortIcon('price')}
+                      </button>
+                    </th>
                     <th className="w-24 px-3 py-2">
-                      {dimension === 'speed' ? '速度 ★' : '速度'}
+                      <button
+                        type="button"
+                        onClick={() => handleColumnSort('speed')}
+                        className={`inline-flex items-center gap-1 transition hover:text-emerald-600 dark:hover:text-emerald-400 ${
+                          activeSortField === 'speed' ? 'text-emerald-600 dark:text-emerald-400' : ''
+                        }`}
+                      >
+                        <span>速度</span>
+                        {renderSortIcon('speed')}
+                      </button>
                     </th>
-                    <th className="w-16 px-3 py-2 text-right">上下文</th>
+                    <th className="w-20 px-3 py-2 text-right">
+                      <button
+                        type="button"
+                        onClick={() => handleColumnSort('context')}
+                        className={`inline-flex items-center justify-end gap-1 transition hover:text-sky-600 dark:hover:text-sky-400 ${
+                          activeSortField === 'context' ? 'text-sky-600 dark:text-sky-400' : ''
+                        }`}
+                      >
+                        <span>上下文</span>
+                        {renderSortIcon('context')}
+                      </button>
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
@@ -620,7 +799,7 @@ export default function LeaderboardView({ pureMode = false, onJumpToEntityNews }
                               <div className="flex items-center justify-between">
                                 <span
                                   className={`font-bold ${
-                                    dimension === 'intelligence' || dimension === 'open'
+                                    activeSortField === 'intelligence'
                                       ? 'text-sky-600 dark:text-sky-400'
                                       : 'text-slate-800 dark:text-slate-200'
                                   }`}
@@ -650,7 +829,7 @@ export default function LeaderboardView({ pureMode = false, onJumpToEntityNews }
                           {m.codingScore != null ? (
                             <span
                               className={
-                                dimension === 'coding'
+                                activeSortField === 'coding'
                                   ? 'font-bold text-sky-600 dark:text-sky-400'
                                   : 'font-medium text-slate-700 dark:text-slate-300'
                               }
@@ -667,7 +846,7 @@ export default function LeaderboardView({ pureMode = false, onJumpToEntityNews }
                           {m.reasoningScore != null ? (
                             <span
                               className={
-                                dimension === 'reasoning'
+                                activeSortField === 'reasoning'
                                   ? 'font-bold text-sky-600 dark:text-sky-400'
                                   : 'font-medium text-slate-700 dark:text-slate-300'
                               }
@@ -680,7 +859,13 @@ export default function LeaderboardView({ pureMode = false, onJumpToEntityNews }
                         </td>
 
                         {/* API Price */}
-                        <td className="px-3 py-2 text-[11px] text-slate-600 tabular-nums dark:text-slate-300">
+                        <td
+                          className={`px-3 py-2 text-[11px] tabular-nums ${
+                            activeSortField === 'price'
+                              ? 'font-bold text-sky-600 dark:text-sky-400'
+                              : 'text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
                           {m.priceInput != null || m.priceOutput != null ? (
                             <span>
                               {formatPrice(m.priceInput)}{' '}
@@ -697,7 +882,7 @@ export default function LeaderboardView({ pureMode = false, onJumpToEntityNews }
                           {m.outputSpeed != null ? (
                             <span
                               className={
-                                dimension === 'speed'
+                                activeSortField === 'speed'
                                   ? 'font-bold text-emerald-600 dark:text-emerald-400'
                                   : 'text-slate-600 dark:text-slate-300'
                               }
@@ -710,7 +895,13 @@ export default function LeaderboardView({ pureMode = false, onJumpToEntityNews }
                         </td>
 
                         {/* Context */}
-                        <td className="px-3 py-2 text-right text-[11px] font-medium text-slate-500 tabular-nums dark:text-slate-400">
+                        <td
+                          className={`px-3 py-2 text-right text-[11px] tabular-nums ${
+                            activeSortField === 'context'
+                              ? 'font-bold text-sky-600 dark:text-sky-400'
+                              : 'font-medium text-slate-500 dark:text-slate-400'
+                          }`}
+                        >
                           {formatContext(m.contextWindow)}
                         </td>
                       </tr>

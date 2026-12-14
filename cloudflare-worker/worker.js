@@ -518,13 +518,23 @@ function resolveEffectiveLlm(clientLlm, env) {
   return null;
 }
 
-async function callUserLlm(messages, llm = {}, { maxTokens = 1200, temperature = 0.3 } = {}) {
+function isCorruptedLlmOutput(text = '') {
+  if (!text || typeof text !== 'string') return true;
+  const trimmed = text.trim();
+  if (!trimmed) return true;
+  return /Output stopped because the token budget|finish_reason\s*=\s*length|Increase max_tokens|lower reasoning effort|token budget was used by model reasoning/i.test(
+    trimmed
+  );
+}
+
+async function callUserLlm(messages, llm = {}, { maxTokens = 4096, temperature = 0.3, reasoningEffort = 'low' } = {}) {
   const baseUrl = String(llm.baseUrl || '').replace(/\/+$/, '');
   const apiKey = String(llm.apiKey || '').trim();
   const model = String(llm.model || '').trim();
   const format = llm.providerFormat || 'auto';
   if (!baseUrl || !apiKey || !model) throw new Error('请填写完整的 API Base URL、API Key 和模型名称');
 
+  const safeMaxTokens = Math.max(Number(maxTokens) || 4096, 4096);
   const isAnthropic =
     format === 'anthropic' || (format !== 'openai' && (/api\.anthropic\.com/i.test(baseUrl) || /\/messages$/i.test(baseUrl)));
 
@@ -532,32 +542,57 @@ async function callUserLlm(messages, llm = {}, { maxTokens = 1200, temperature =
     const endpoint = baseUrl.endsWith('/messages') ? baseUrl : `${baseUrl}/messages`;
     const system = messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n');
     const chatMsgs = messages.filter((m) => m.role !== 'system');
-    const body = { model, max_tokens: maxTokens, temperature, messages: chatMsgs };
-    if (system) body.system = system;
 
-    const r = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify(body),
-    });
-    if (!r.ok) throw new Error(`Anthropic API 错误 (${r.status}): ${(await r.text()).slice(0, 180)}`);
-    const data = await r.json();
-    return (data?.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('').trim();
+    const runAnthropic = async (budget) => {
+      const body = { model, max_tokens: budget, temperature, messages: chatMsgs };
+      if (system) body.system = system;
+      const r = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': apiKey,
+          'anthropic-version': '2023-06-01',
+        },
+        body: JSON.stringify(body),
+      });
+      if (!r.ok) throw new Error(`Anthropic API 错误 (${r.status}): ${(await r.text()).slice(0, 180)}`);
+      const data = await r.json();
+      return (data?.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('').trim();
+    };
+
+    let out = await runAnthropic(safeMaxTokens);
+    if (isCorruptedLlmOutput(out)) out = await runAnthropic(Math.max(safeMaxTokens * 2, 8192));
+    if (isCorruptedLlmOutput(out)) throw new Error('Claude 输出被思考额度截断');
+    return out;
   }
 
   const endpoint = baseUrl.endsWith('/chat/completions') ? baseUrl : `${baseUrl}/chat/completions`;
-  const r = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({ model, messages, temperature, max_tokens: maxTokens }),
-  });
-  if (!r.ok) throw new Error(`LLM API 错误 (${r.status}): ${(await r.text()).slice(0, 180)}`);
-  const data = await r.json();
-  return data?.choices?.[0]?.message?.content?.trim() || '';
+  const runOpenAi = async (budget, includeEffort) => {
+    const payload = { model, messages, temperature, max_tokens: budget };
+    if (includeEffort && reasoningEffort) payload.reasoning_effort = reasoningEffort;
+    const r = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify(payload),
+    });
+    if (!r.ok) {
+      if (r.status === 400 && includeEffort) return runOpenAi(budget, false);
+      throw new Error(`LLM API 错误 (${r.status}): ${(await r.text()).slice(0, 180)}`);
+    }
+    const data = await r.json();
+    const choice = data?.choices?.[0];
+    return {
+      content: choice?.message?.content?.trim() || '',
+      finishReason: choice?.finish_reason || '',
+    };
+  };
+
+  let res = await runOpenAi(safeMaxTokens, true);
+  if (isCorruptedLlmOutput(res.content) || (res.finishReason === 'length' && res.content.length < 40)) {
+    res = await runOpenAi(Math.max(safeMaxTokens * 2, 8192), true);
+  }
+  if (isCorruptedLlmOutput(res.content)) throw new Error('LLM 输出被思考额度截断');
+  return res.content;
 }
 
 function buildSignalBrief(article, blocks) {

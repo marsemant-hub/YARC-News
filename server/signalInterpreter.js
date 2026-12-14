@@ -1,6 +1,6 @@
 import { getSettings, updateArticleAiSummary } from './db.js';
 import { getTranslatedArticleReader } from './reader.js';
-import { callLlmChat, hasUsableLlmConfig } from './llmClient.js';
+import { callLlmChat, hasUsableLlmConfig, isCorruptedLlmOutput } from './llmClient.js';
 
 const SIGNAL_PATTERNS = [
   {
@@ -103,7 +103,7 @@ ${excerpt}`;
       { role: 'user', content: prompt },
     ],
     settings,
-    { temperature: 0.35, maxTokens: 900 }
+    { temperature: 0.35, maxTokens: 4096, reasoningEffort: 'low' }
   );
 }
 
@@ -151,7 +151,7 @@ export async function interpretArticleSignalWithReader(article, reader, { forceL
   const settings = getSettings();
 
   if (hasUsableLlmConfig(settings)) {
-    if (!forceLlm && article.aiSummary) {
+    if (!forceLlm && article.aiSummary && !isCorruptedLlmOutput(article.aiSummary)) {
       return {
         mode: 'llm',
         text: article.aiSummary,
@@ -160,12 +160,14 @@ export async function interpretArticleSignalWithReader(article, reader, { forceL
     }
     try {
       const llmText = await callLlmDeepInterpret(article, reader, settings);
-      updateArticleAiSummary(article.id, llmText);
-      return {
-        mode: 'llm',
-        text: llmText,
-        model: settings.llm_model,
-      };
+      if (llmText && !isCorruptedLlmOutput(llmText)) {
+        updateArticleAiSummary(article.id, llmText);
+        return {
+          mode: 'llm',
+          text: llmText,
+          model: settings.llm_model,
+        };
+      }
     } catch {
       // Fall back gracefully to instant built-in interpretation if LLM fails
     }

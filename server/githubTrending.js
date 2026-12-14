@@ -300,7 +300,7 @@ export async function getGithubRepoReader(fullName) {
           },
         ],
         settings,
-        { temperature: 0.3, maxTokens: 700 }
+        { temperature: 0.3, maxTokens: 4096, reasoningEffort: 'low' }
       );
       if (llmText) {
         interpretation = { mode: 'llm', text: llmText, model: settings.llm_model };

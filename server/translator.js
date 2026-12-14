@@ -309,7 +309,7 @@ ${listText}`;
       { role: 'user', content: prompt },
     ],
     settings,
-    { maxTokens: 1800 }
+    { maxTokens: 4096, reasoningEffort: 'low' }
   );
 
   // Replace [#N] material indices with stable article IDs [#id:xxx] so every story in the briefing is directly clickable!

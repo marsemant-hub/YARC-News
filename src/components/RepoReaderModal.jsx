@@ -49,7 +49,13 @@ export default function RepoReaderModal({ repo, pureMode = false, safeTop = fals
   if (!repo) return null;
 
   const info = data?.repo || repo;
-  const interpretation = data?.interpretation || null;
+  const rawInterpretation = data?.interpretation || null;
+  const isBrokenLlmText =
+    rawInterpretation?.mode === 'llm' &&
+    /Output stopped because the token budget|finish_reason\s*=\s*length|Increase max_tokens|lower reasoning effort/i.test(
+      rawInterpretation.text || ''
+    );
+  const interpretation = isBrokenLlmText ? null : rawInterpretation;
   const blocks = data?.blocks || [];
 
   return (

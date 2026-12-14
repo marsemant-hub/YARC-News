@@ -81,7 +81,20 @@ export default function ArticleReaderModal({
 
   const catMeta = CATEGORY_META[article.category] || CATEGORY_META.media;
   const gTranslateUrl = getGoogleTranslateUrl(article.url);
-  const interpretation = reader?.interpretation || null;
+  const rawInterpretation = reader?.interpretation || null;
+  const isBrokenLlmText =
+    rawInterpretation?.mode === 'llm' &&
+    /Output stopped because the token budget|finish_reason\s*=\s*length|Increase max_tokens|lower reasoning effort/i.test(
+      rawInterpretation.text || ''
+    );
+  const interpretation = isBrokenLlmText
+    ? {
+        mode: 'builtin',
+        essence: '这是一条来自全球 AI 一线的最新动态，说明相关产品或技术正在持续演进。',
+        behind: '建议结合上方 10 秒情报卡与下方正文快速把握核心事实与趋势变化。',
+        action: '如果正好和你关注的模型或工具相关，可以往下浏览完整正文。',
+      }
+    : rawInterpretation;
 
   return (
     <div

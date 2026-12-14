@@ -166,6 +166,17 @@ export function initDb() {
   // Enforce strict 7-day retention policy
   updateSettings({ max_article_days: '7' });
   pruneOldArticles(7);
+  // Purge any previously poisoned reasoning-budget error strings from ai_summary / briefings
+  db.exec(`
+    UPDATE articles
+    SET ai_summary = ''
+    WHERE ai_summary LIKE '%Output stopped because the token budget%'
+       OR ai_summary LIKE '%finish_reason=length%'
+       OR ai_summary LIKE '%Increase max_tokens%';
+    DELETE FROM briefings
+    WHERE content LIKE '%Output stopped because the token budget%'
+       OR content LIKE '%finish_reason=length%';
+  `);
   rescanArticlesAccess();
   backfillArticleClassification();
   polishStoredTranslations();
